@@ -1,0 +1,75 @@
+// Tiny WebAudio sound effects — no asset loading.
+let ctx: AudioContext | null = null;
+const getCtx = () => {
+  if (typeof window === "undefined") return null;
+  if (!ctx) ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
+  return ctx;
+};
+
+export const sfx = {
+  shoot() {
+    const c = getCtx(); if (!c) return;
+    const o = c.createOscillator(); const g = c.createGain();
+    o.type = "square"; o.frequency.setValueAtTime(800, c.currentTime);
+    o.frequency.exponentialRampToValueAtTime(200, c.currentTime + 0.08);
+    g.gain.setValueAtTime(0.05, c.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.1);
+    o.connect(g).connect(c.destination); o.start(); o.stop(c.currentTime + 0.1);
+  },
+  hit() {
+    const c = getCtx(); if (!c) return;
+    const o = c.createOscillator(); const g = c.createGain();
+    o.type = "sawtooth"; o.frequency.setValueAtTime(150, c.currentTime);
+    o.frequency.exponentialRampToValueAtTime(50, c.currentTime + 0.1);
+    g.gain.setValueAtTime(0.1, c.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.12);
+    o.connect(g).connect(c.destination); o.start(); o.stop(c.currentTime + 0.12);
+  },
+  xp() {
+    const c = getCtx(); if (!c) return;
+    const o = c.createOscillator(); const g = c.createGain();
+    o.type = "triangle"; o.frequency.setValueAtTime(600, c.currentTime);
+    o.frequency.exponentialRampToValueAtTime(1200, c.currentTime + 0.1);
+    g.gain.setValueAtTime(0.08, c.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.12);
+    o.connect(g).connect(c.destination); o.start(); o.stop(c.currentTime + 0.12);
+  },
+  levelUp() {
+    const c = getCtx(); if (!c) return;
+    [400, 600, 900, 1200].forEach((f, i) => {
+      const o = c.createOscillator(); const g = c.createGain();
+      o.type = "square"; o.frequency.setValueAtTime(f, c.currentTime + i * 0.07);
+      g.gain.setValueAtTime(0.08, c.currentTime + i * 0.07);
+      g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + i * 0.07 + 0.15);
+      o.connect(g).connect(c.destination); o.start(c.currentTime + i * 0.07); o.stop(c.currentTime + i * 0.07 + 0.15);
+    });
+  },
+  chaos() {
+    const c = getCtx(); if (!c) return;
+    const o = c.createOscillator(); const g = c.createGain();
+    o.type = "sawtooth"; o.frequency.setValueAtTime(100, c.currentTime);
+    o.frequency.linearRampToValueAtTime(2000, c.currentTime + 0.5);
+    g.gain.setValueAtTime(0.1, c.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.5);
+    o.connect(g).connect(c.destination); o.start(); o.stop(c.currentTime + 0.5);
+  },
+  death() {
+    const c = getCtx(); if (!c) return;
+    const o = c.createOscillator(); const g = c.createGain();
+    o.type = "sawtooth"; o.frequency.setValueAtTime(400, c.currentTime);
+    o.frequency.exponentialRampToValueAtTime(40, c.currentTime + 1);
+    g.gain.setValueAtTime(0.15, c.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 1);
+    o.connect(g).connect(c.destination); o.start(); o.stop(c.currentTime + 1);
+  },
+  reward() {
+    const c = getCtx(); if (!c) return;
+    [523, 659, 784, 1047].forEach((f, i) => {
+      const o = c.createOscillator(); const g = c.createGain();
+      o.type = "triangle"; o.frequency.setValueAtTime(f, c.currentTime + i * 0.05);
+      g.gain.setValueAtTime(0.1, c.currentTime + i * 0.05);
+      g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + i * 0.05 + 0.2);
+      o.connect(g).connect(c.destination); o.start(c.currentTime + i * 0.05); o.stop(c.currentTime + i * 0.05 + 0.2);
+    });
+  },
+};
