@@ -1,0 +1,587 @@
+import { useEffect, useRef, useState, useCallback } from "react";
+import { ENEMIES, UPGRADES, CHAT_MESSAGES, CHAT_USERS, CHAOS_EVENTS, RARITY_COLOR } from "./data";
+import { defaultStats, type PlayerStats, type Upgrade, type SaveData } from "./types";
+import { sfx } from "./audio";
+
+interface Vec { x: number; y: number; }
+interface Enemy { id: string; emoji: string; pos: Vec; hp: number; maxHp: number; speed: number; dmg: number; xp: number; color: string; size: number; }
+interface Bullet { pos: Vec; vel: Vec; dmg: number; life: number; crit: boolean; }
+interface Orb { pos: Vec; xp: number; }
+interface Particle { pos: Vec; vel: Vec; life: number; color: string; size: number; }
+interface FloatText { pos: Vec; text: string; life: number; color: string; size: number; }
+interface ChatMsg { id: number; user: string; msg: string; color: string; }
+
+interface Props {
+  save: SaveData;
+  onEnd: (score: number, coins: number) => void;
+  onClip: (frames: string[]) => void;
+  skin: string;
+}
+
+const CANVAS_W = 800;
+const CANVAS_H = 1200;
+
+export function Game({ save, onEnd, onClip, skin }: Props) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [paused, setPaused] = useState(false);
+  const [levelUpChoices, setLevelUpChoices] = useState<Upgrade[] | null>(null);
+  const [hud, setHud] = useState({ hp: 100, maxHp: 100, level: 1, xp: 0, xpNeeded: 5, time: 0, kills: 0, coins: 0 });
+  const [chat, setChat] = useState<ChatMsg[]>([]);
+  const [chaosBanner, setChaosBanner] = useState<string | null>(null);
+  const [screenShake, setScreenShake] = useState(0);
+  const [rainbowMode, setRainbowMode] = useState(false);
+
+  // Mutable game state in refs so we don't re-render every frame
+  const state = useRef({
+    player: { pos: { x: CANVAS_W / 2, y: CANVAS_H / 2 } },
+    stats: defaultStats(),
+    enemies: [] as Enemy[],
+    bullets: [] as Bullet[],
+    orbs: [] as Orb[],
+    particles: [] as Particle[],
+    floats: [] as FloatText[],
+    keys: new Set<string>(),
+    joystick: { active: false, dx: 0, dy: 0 },
+    time: 0,
+    kills: 0,
+    coins: 0,
+    level: 1,
+    xp: 0,
+    xpNeeded: 5,
+    spawnTimer: 0,
+    attackTimer: 0,
+    chaosTimer: 0,
+    chaosLevel: 0,
+    lastFrame: 0,
+    alive: true,
+    pausedRef: false,
+    rainbow: false,
+    gravityFlip: 0,
+    chatId: 0,
+    clipFrames: [] as string[],
+    clipTimer: 0,
+  });
+
+  const showLevelUp = useCallback(() => {
+    const pool = [...UPGRADES];
+    const picks: Upgrade[] = [];
+    for (let i = 0; i < 3 && pool.length; i++) {
+      // weight legendary low
+      const weighted = pool.flatMap(u => {
+        const w = u.rarity === "legendary" ? 1 : u.rarity === "epic" ? 3 : u.rarity === "rare" ? 6 : 10;
+        return Array(w).fill(u);
+      });
+      const choice = weighted[Math.floor(Math.random() * weighted.length)];
+      picks.push(choice);
+      pool.splice(pool.indexOf(choice), 1);
+    }
+    setLevelUpChoices(picks);
+    sfx.levelUp();
+  }, []);
+
+  const pickUpgrade = (u: Upgrade) => {
+    u.apply(state.current.stats);
+    setLevelUpChoices(null);
+    pushChat(`leveled up to ${state.current.level}!! ${u.emoji}`);
+  };
+
+  const pushChat = useCallback((msg: string, user?: string) => {
+    const id = state.current.chatId++;
+    const u = user || CHAT_USERS[Math.floor(Math.random() * CHAT_USERS.length)];
+    const colors = ["#ff5fa0", "#5feaff", "#b8ff5f", "#ffd35f", "#c97aff"];
+    setChat(prev => {
+      const next = [...prev, { id, user: u, msg, color: colors[Math.floor(Math.random() * colors.length)] }];
+      return next.slice(-7);
+    });
+  }, []);
+
+  // sync paused ref
+  useEffect(() => { state.current.pausedRef = paused || !!levelUpChoices; }, [paused, levelUpChoices]);
+
+  // chat spam loop
+  useEffect(() => {
+    const i = setInterval(() => {
+      if (state.current.pausedRef || !state.current.alive) return;
+      pushChat(CHAT_MESSAGES[Math.floor(Math.random() * CHAT_MESSAGES.length)]);
+    }, 1200);
+    return () => clearInterval(i);
+  }, [pushChat]);
+
+  // keyboard
+  useEffect(() => {
+    const dn = (e: KeyboardEvent) => state.current.keys.add(e.key.toLowerCase());
+    const up = (e: KeyboardEvent) => state.current.keys.delete(e.key.toLowerCase());
+    window.addEventListener("keydown", dn);
+    window.addEventListener("keyup", up);
+    return () => { window.removeEventListener("keydown", dn); window.removeEventListener("keyup", up); };
+  }, []);
+
+  // main loop
+  useEffect(() => {
+    const s = state.current;
+    let raf = 0;
+
+    const triggerChaos = () => {
+      const evt = CHAOS_EVENTS[Math.floor(Math.random() * CHAOS_EVENTS.length)];
+      setChaosBanner(evt);
+      sfx.chaos();
+      setScreenShake(15);
+      pushChat(evt, "💀SYSTEM💀");
+      setTimeout(() => setChaosBanner(null), 2500);
+
+      const roll = Math.random();
+      if (roll < 0.2) {
+        // boss rush
+        for (let i = 0; i < 3; i++) spawnEnemy(ENEMIES[4]);
+      } else if (roll < 0.4) {
+        setRainbowMode(true); s.rainbow = true;
+        setTimeout(() => { setRainbowMode(false); s.rainbow = false; }, 6000);
+      } else if (roll < 0.55) {
+        // loot goblin: drop orbs everywhere
+        for (let i = 0; i < 20; i++) {
+          s.orbs.push({ pos: { x: Math.random() * CANVAS_W, y: Math.random() * CANVAS_H }, xp: 3 });
+        }
+      } else if (roll < 0.7) {
+        s.gravityFlip = 5;
+      } else {
+        // mass spawn
+        for (let i = 0; i < 15 + s.chaosLevel * 5; i++) {
+          spawnEnemy(ENEMIES[Math.floor(Math.random() * ENEMIES.length)]);
+        }
+      }
+    };
+
+    const spawnEnemy = (type: typeof ENEMIES[number]) => {
+      const angle = Math.random() * Math.PI * 2;
+      const dist = 600;
+      const pos = {
+        x: s.player.pos.x + Math.cos(angle) * dist,
+        y: s.player.pos.y + Math.sin(angle) * dist,
+      };
+      const scale = 1 + s.chaosLevel * 0.15;
+      s.enemies.push({
+        id: type.id, emoji: type.emoji,
+        pos, hp: type.hp * scale, maxHp: type.hp * scale,
+        speed: type.speed, dmg: type.dmg, xp: type.xp,
+        color: type.color, size: type.id === "ohio" ? 50 : 35,
+      });
+    };
+
+    const burst = (pos: Vec, color: string, n = 12) => {
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const sp = 80 + Math.random() * 150;
+        s.particles.push({
+          pos: { ...pos }, vel: { x: Math.cos(a) * sp, y: Math.sin(a) * sp },
+          life: 0.6, color, size: 2 + Math.random() * 4,
+        });
+      }
+    };
+
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      if (!s.lastFrame) s.lastFrame = now;
+      const dt = Math.min(0.05, (now - s.lastFrame) / 1000);
+      s.lastFrame = now;
+
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      if (!s.pausedRef && s.alive) {
+        s.time += dt;
+        s.chaosTimer += dt;
+        if (s.chaosTimer >= 20) {
+          s.chaosTimer = 0;
+          s.chaosLevel++;
+          triggerChaos();
+        }
+        s.gravityFlip = Math.max(0, s.gravityFlip - dt);
+
+        // movement
+        let mx = 0, my = 0;
+        if (s.keys.has("w") || s.keys.has("arrowup")) my -= 1;
+        if (s.keys.has("s") || s.keys.has("arrowdown")) my += 1;
+        if (s.keys.has("a") || s.keys.has("arrowleft")) mx -= 1;
+        if (s.keys.has("d") || s.keys.has("arrowright")) mx += 1;
+        if (s.joystick.active) { mx = s.joystick.dx; my = s.joystick.dy; }
+        const len = Math.hypot(mx, my) || 1;
+        mx /= len; my /= len;
+        if (s.gravityFlip > 0) { mx = -mx; my = -my; }
+        s.player.pos.x = Math.max(20, Math.min(CANVAS_W - 20, s.player.pos.x + mx * s.stats.speed * dt));
+        s.player.pos.y = Math.max(20, Math.min(CANVAS_H - 20, s.player.pos.y + my * s.stats.speed * dt));
+
+        // spawn
+        s.spawnTimer -= dt;
+        if (s.spawnTimer <= 0) {
+          s.spawnTimer = Math.max(0.25, 1.5 - s.chaosLevel * 0.15);
+          const idx = Math.min(ENEMIES.length - 1, Math.floor(Math.random() * (2 + s.chaosLevel * 0.5)));
+          spawnEnemy(ENEMIES[idx]);
+        }
+
+        // auto attack: find nearest enemy
+        s.attackTimer -= dt;
+        if (s.attackTimer <= 0 && s.enemies.length) {
+          s.attackTimer = 1 / s.stats.attackSpeed;
+          let nearest: Enemy | null = null; let nd = Infinity;
+          for (const e of s.enemies) {
+            const d = Math.hypot(e.pos.x - s.player.pos.x, e.pos.y - s.player.pos.y);
+            if (d < nd) { nd = d; nearest = e; }
+          }
+          if (nearest) {
+            const baseAng = Math.atan2(nearest.pos.y - s.player.pos.y, nearest.pos.x - s.player.pos.x);
+            const spread = 0.25;
+            for (let i = 0; i < s.stats.projectiles; i++) {
+              const a = baseAng + (i - (s.stats.projectiles - 1) / 2) * spread;
+              const crit = Math.random() < s.stats.critChance;
+              s.bullets.push({
+                pos: { ...s.player.pos },
+                vel: { x: Math.cos(a) * 500, y: Math.sin(a) * 500 },
+                dmg: s.stats.damage * (crit ? 2 : 1),
+                life: 1.2, crit,
+              });
+            }
+            sfx.shoot();
+          }
+        }
+
+        // update enemies
+        for (const e of s.enemies) {
+          const dx = s.player.pos.x - e.pos.x;
+          const dy = s.player.pos.y - e.pos.y;
+          const d = Math.hypot(dx, dy) || 1;
+          e.pos.x += (dx / d) * e.speed * dt;
+          e.pos.y += (dy / d) * e.speed * dt;
+          if (d < 30) {
+            s.stats.hp -= e.dmg * dt * 2;
+            if (s.stats.hp <= 0 && s.alive) {
+              s.alive = false;
+              sfx.death();
+              setTimeout(() => {
+                onClip(s.clipFrames);
+                onEnd(Math.floor(s.time) * 10 + s.kills * 5, s.coins);
+              }, 800);
+            }
+          }
+        }
+
+        // bullets
+        for (const b of s.bullets) {
+          b.pos.x += b.vel.x * dt;
+          b.pos.y += b.vel.y * dt;
+          b.life -= dt;
+        }
+        s.bullets = s.bullets.filter(b => b.life > 0);
+
+        // collision bullet-enemy
+        for (const b of s.bullets) {
+          for (const e of s.enemies) {
+            if (Math.hypot(b.pos.x - e.pos.x, b.pos.y - e.pos.y) < e.size / 2 + 5) {
+              e.hp -= b.dmg;
+              s.floats.push({ pos: { x: e.pos.x, y: e.pos.y - 20 }, text: b.crit ? `${Math.floor(b.dmg)}!` : `${Math.floor(b.dmg)}`, life: 0.6, color: b.crit ? "#ffd35f" : "#fff", size: b.crit ? 22 : 16 });
+              burst(b.pos, e.color, 4);
+              b.life = 0;
+              sfx.hit();
+              break;
+            }
+          }
+        }
+
+        // dead enemies
+        const stillAlive: Enemy[] = [];
+        for (const e of s.enemies) {
+          if (e.hp <= 0) {
+            s.kills++;
+            s.coins += 1 + (e.id === "ohio" ? 5 : 0);
+            burst(e.pos, e.color, 20);
+            s.floats.push({ pos: { x: e.pos.x, y: e.pos.y }, text: "💀", life: 0.5, color: "#fff", size: 28 });
+            s.orbs.push({ pos: { ...e.pos }, xp: e.xp });
+          } else stillAlive.push(e);
+        }
+        s.enemies = stillAlive;
+
+        // orbs magnet & pickup
+        for (const o of s.orbs) {
+          const dx = s.player.pos.x - o.pos.x;
+          const dy = s.player.pos.y - o.pos.y;
+          const d = Math.hypot(dx, dy) || 1;
+          if (d < s.stats.pickupRange) {
+            const pull = 400 * (1 - d / s.stats.pickupRange) + 100;
+            o.pos.x += (dx / d) * pull * dt;
+            o.pos.y += (dy / d) * pull * dt;
+          }
+        }
+        s.orbs = s.orbs.filter(o => {
+          if (Math.hypot(o.pos.x - s.player.pos.x, o.pos.y - s.player.pos.y) < 20) {
+            s.xp += o.xp * s.stats.xpGain;
+            sfx.xp();
+            if (s.xp >= s.xpNeeded) {
+              s.xp -= s.xpNeeded;
+              s.level++;
+              s.xpNeeded = Math.floor(s.xpNeeded * 1.5);
+              showLevelUp();
+            }
+            return false;
+          }
+          return true;
+        });
+
+        // particles
+        for (const p of s.particles) {
+          p.pos.x += p.vel.x * dt; p.pos.y += p.vel.y * dt;
+          p.vel.x *= 0.92; p.vel.y *= 0.92;
+          p.life -= dt;
+        }
+        s.particles = s.particles.filter(p => p.life > 0);
+
+        // floats
+        for (const f of s.floats) { f.pos.y -= 40 * dt; f.life -= dt; }
+        s.floats = s.floats.filter(f => f.life > 0);
+
+        // update HUD ~6 times/sec
+        if (Math.floor(s.time * 6) !== Math.floor((s.time - dt) * 6)) {
+          setHud({
+            hp: Math.max(0, s.stats.hp), maxHp: s.stats.maxHp,
+            level: s.level, xp: s.xp, xpNeeded: s.xpNeeded,
+            time: Math.floor(s.time), kills: s.kills, coins: s.coins,
+          });
+        }
+      }
+
+      // render
+      ctx.fillStyle = s.rainbow
+        ? `hsl(${(s.time * 200) % 360}, 70%, 15%)`
+        : "rgba(15, 8, 30, 1)";
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+      // grid
+      ctx.strokeStyle = "rgba(255,90,200,0.08)";
+      ctx.lineWidth = 1;
+      for (let x = 0; x < CANVAS_W; x += 60) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, CANVAS_H); ctx.stroke(); }
+      for (let y = 0; y < CANVAS_H; y += 60) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(CANVAS_W, y); ctx.stroke(); }
+
+      // orbs
+      ctx.font = "16px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      for (const o of s.orbs) {
+        ctx.shadowBlur = 12; ctx.shadowColor = "#5feaff";
+        ctx.fillStyle = "#5feaff"; ctx.beginPath(); ctx.arc(o.pos.x, o.pos.y, 6, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.shadowBlur = 0;
+
+      // enemies
+      ctx.font = "36px sans-serif";
+      for (const e of s.enemies) {
+        ctx.fillText(e.emoji, e.pos.x, e.pos.y);
+        // hp bar
+        const w = 40, pct = e.hp / e.maxHp;
+        ctx.fillStyle = "rgba(0,0,0,0.6)"; ctx.fillRect(e.pos.x - w / 2, e.pos.y - e.size, w, 4);
+        ctx.fillStyle = pct > 0.5 ? "#7d4" : pct > 0.25 ? "#fb6" : "#f44";
+        ctx.fillRect(e.pos.x - w / 2, e.pos.y - e.size, w * pct, 4);
+      }
+
+      // bullets
+      for (const b of s.bullets) {
+        ctx.shadowBlur = 10; ctx.shadowColor = b.crit ? "#ffd35f" : "#ff5fa0";
+        ctx.fillStyle = b.crit ? "#ffd35f" : "#ff5fa0";
+        ctx.beginPath(); ctx.arc(b.pos.x, b.pos.y, b.crit ? 7 : 5, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.shadowBlur = 0;
+
+      // player
+      ctx.shadowBlur = 20; ctx.shadowColor = "#ff5fa0";
+      ctx.font = "44px sans-serif";
+      ctx.fillText(skin, s.player.pos.x, s.player.pos.y);
+      ctx.shadowBlur = 0;
+
+      // particles
+      for (const p of s.particles) {
+        ctx.globalAlpha = Math.max(0, p.life / 0.6);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.pos.x - p.size / 2, p.pos.y - p.size / 2, p.size, p.size);
+      }
+      ctx.globalAlpha = 1;
+
+      // floats
+      for (const f of s.floats) {
+        ctx.globalAlpha = Math.max(0, f.life / 0.6);
+        ctx.font = `bold ${f.size}px Impact, sans-serif`;
+        ctx.fillStyle = f.color;
+        ctx.strokeStyle = "#000"; ctx.lineWidth = 3;
+        ctx.strokeText(f.text, f.pos.x, f.pos.y);
+        ctx.fillText(f.text, f.pos.x, f.pos.y);
+      }
+      ctx.globalAlpha = 1;
+
+      // capture last few seconds for "clip"
+      s.clipTimer += dt;
+      if (s.clipTimer > 0.5) {
+        s.clipTimer = 0;
+        try {
+          const data = canvas.toDataURL("image/jpeg", 0.4);
+          s.clipFrames.push(data);
+          if (s.clipFrames.length > 16) s.clipFrames.shift();
+        } catch {}
+      }
+    };
+
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [onEnd, onClip, pushChat, showLevelUp, skin]);
+
+  // shake decay
+  useEffect(() => {
+    if (screenShake <= 0) return;
+    const t = setTimeout(() => setScreenShake(v => Math.max(0, v - 2)), 50);
+    return () => clearTimeout(t);
+  }, [screenShake]);
+
+  // joystick handlers
+  const joyRef = useRef<HTMLDivElement>(null);
+  const onJoyStart = (e: React.PointerEvent) => {
+    state.current.joystick.active = true;
+    onJoyMove(e);
+  };
+  const onJoyMove = (e: React.PointerEvent) => {
+    if (!state.current.joystick.active) return;
+    const rect = joyRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dx = e.clientX - cx;
+    const dy = e.clientY - cy;
+    const max = rect.width / 2;
+    const len = Math.hypot(dx, dy);
+    const nx = len > max ? (dx / len) : dx / max;
+    const ny = len > max ? (dy / len) : dy / max;
+    state.current.joystick.dx = nx;
+    state.current.joystick.dy = ny;
+  };
+  const onJoyEnd = () => {
+    state.current.joystick.active = false;
+    state.current.joystick.dx = 0; state.current.joystick.dy = 0;
+  };
+
+  const xPct = Math.min(100, (hud.xp / hud.xpNeeded) * 100);
+  const hpPct = Math.min(100, (hud.hp / hud.maxHp) * 100);
+
+  return (
+    <div className={`relative w-full h-full overflow-hidden ${rainbowMode ? "animate-pulse-glow" : ""}`}
+      style={{ transform: screenShake ? `translate(${(Math.random() - 0.5) * screenShake}px, ${(Math.random() - 0.5) * screenShake}px)` : "none" }}>
+      <canvas
+        ref={canvasRef} width={CANVAS_W} height={CANVAS_H}
+        className="absolute inset-0 w-full h-full object-cover"
+        style={{ imageRendering: "pixelated" }}
+      />
+
+      {/* Top HUD */}
+      <div className="absolute top-0 left-0 right-0 p-3 flex flex-col gap-2 pointer-events-none z-20">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex-1 max-w-[200px]">
+            <div className="text-xs neon-text-lime font-black">LVL {hud.level}</div>
+            <div className="h-3 bg-black/60 rounded-full overflow-hidden border border-[var(--neon-cyan)]">
+              <div className="h-full bg-gradient-to-r from-[var(--neon-cyan)] to-[var(--neon-lime)] transition-all" style={{ width: `${xPct}%` }} />
+            </div>
+          </div>
+          <div className="text-center">
+            <div className="text-3xl font-black neon-text-pink animate-bounce-hard">{hud.time}s</div>
+            <div className="text-[10px] text-white/70">SURVIVE</div>
+          </div>
+          <div className="text-right">
+            <div className="text-sm font-black neon-text-yellow">💀 {hud.kills}</div>
+            <div className="text-sm font-black text-[var(--neon-yellow)]">🪙 {hud.coins}</div>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-black text-red-400">HP</span>
+          <div className="flex-1 h-4 bg-black/70 rounded-full overflow-hidden border-2 border-red-500/60">
+            <div className="h-full bg-gradient-to-r from-red-600 to-red-400 transition-all" style={{ width: `${hpPct}%` }} />
+          </div>
+          <span className="text-xs font-black text-white">{Math.floor(hud.hp)}/{Math.floor(hud.maxHp)}</span>
+        </div>
+      </div>
+
+      {/* Chat overlay */}
+      <div className="absolute left-2 bottom-32 md:bottom-40 w-[55%] max-w-[280px] flex flex-col gap-1 pointer-events-none z-20">
+        {chat.map(c => (
+          <div key={c.id} className="text-[11px] md:text-xs animate-slide-chat bg-black/60 backdrop-blur px-2 py-1 rounded">
+            <span className="font-black" style={{ color: c.color }}>{c.user}: </span>
+            <span className="text-white">{c.msg}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* Chaos banner */}
+      {chaosBanner && (
+        <div className="absolute top-1/3 left-0 right-0 text-center z-30 pointer-events-none animate-pop">
+          <div className="inline-block px-6 py-3 bg-black/80 border-4 border-[var(--neon-pink)] rounded-2xl">
+            <div className="text-2xl md:text-4xl font-black animate-rainbow-text animate-wiggle">{chaosBanner}</div>
+          </div>
+        </div>
+      )}
+
+      {/* Pause button */}
+      <button
+        onClick={() => setPaused(p => !p)}
+        className="absolute top-24 right-2 z-30 w-10 h-10 rounded-full bg-black/70 border-2 border-[var(--neon-cyan)] text-white font-black"
+      >{paused ? "▶" : "II"}</button>
+
+      {/* Joystick (mobile) */}
+      <div className="absolute bottom-6 left-6 z-20 md:hidden">
+        <div
+          ref={joyRef}
+          onPointerDown={onJoyStart}
+          onPointerMove={onJoyMove}
+          onPointerUp={onJoyEnd}
+          onPointerCancel={onJoyEnd}
+          className="w-32 h-32 rounded-full bg-black/40 border-4 border-[var(--neon-pink)] relative touch-none"
+        >
+          <div
+            className="absolute w-12 h-12 rounded-full bg-[var(--neon-pink)] shadow-[0_0_20px_var(--neon-pink)]"
+            style={{
+              left: `calc(50% + ${state.current.joystick.dx * 30}px - 24px)`,
+              top: `calc(50% + ${state.current.joystick.dy * 30}px - 24px)`,
+            }}
+          />
+        </div>
+      </div>
+
+      {/* Level up modal */}
+      {levelUpChoices && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md flex flex-col gap-3 animate-pop">
+            <div className="text-center">
+              <div className="text-3xl font-black animate-rainbow-text">LEVEL UP!! 🎉</div>
+              <div className="text-sm text-white/70">pick your cursed upgrade</div>
+            </div>
+            {levelUpChoices.map((u, i) => (
+              <button
+                key={i}
+                onClick={() => pickUpgrade(u)}
+                className="p-4 rounded-2xl border-4 hover:scale-105 transition-transform text-left flex items-center gap-3 active:scale-95"
+                style={{
+                  borderColor: RARITY_COLOR[u.rarity],
+                  background: `linear-gradient(135deg, oklch(0.2 0.1 290), oklch(0.15 0.08 280))`,
+                  boxShadow: `0 0 30px ${RARITY_COLOR[u.rarity]}`,
+                }}
+              >
+                <div className="text-4xl">{u.emoji}</div>
+                <div className="flex-1">
+                  <div className="font-black text-white text-lg" style={{ textShadow: `0 0 8px ${RARITY_COLOR[u.rarity]}` }}>{u.name}</div>
+                  <div className="text-xs text-white/80">{u.desc}</div>
+                  <div className="text-[10px] uppercase font-black" style={{ color: RARITY_COLOR[u.rarity] }}>{u.rarity}</div>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {paused && !levelUpChoices && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/80" onClick={() => setPaused(false)}>
+          <div className="text-5xl font-black animate-rainbow-text">PAUSED</div>
+        </div>
+      )}
+    </div>
+  );
+}
