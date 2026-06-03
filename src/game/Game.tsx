@@ -361,9 +361,16 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
           }
         }
         s.orbs = s.orbs.filter(o => {
-          if (Math.hypot(o.pos.x - s.player.pos.x, o.pos.y - s.player.pos.y) < 20) {
-            s.xp += o.xp * s.stats.xpGain;
+          if (Math.hypot(o.pos.x - s.player.pos.x, o.pos.y - s.player.pos.y) < 26) {
+            const gained = Math.ceil(o.xp * s.stats.xpGain);
+            s.xp += gained;
             sfx.xp();
+            s.floats.push({
+              pos: { x: o.pos.x, y: o.pos.y - 10 },
+              text: `+${gained} ${o.emoji}`,
+              life: 0.7, color: "#b8ff5f", size: 18,
+              vx: 0, vy: -80,
+            });
             if (s.xp >= s.xpNeeded) {
               s.xp -= s.xpNeeded;
               s.level++;
