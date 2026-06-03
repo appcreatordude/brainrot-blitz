@@ -8,7 +8,7 @@ interface Enemy { id: string; emoji: string; pos: Vec; hp: number; maxHp: number
 interface Bullet { pos: Vec; vel: Vec; dmg: number; life: number; crit: boolean; }
 interface Orb { pos: Vec; xp: number; }
 interface Particle { pos: Vec; vel: Vec; life: number; color: string; size: number; }
-interface FloatText { pos: Vec; text: string; life: number; color: string; size: number; }
+interface FloatText { pos: Vec; text: string; life: number; maxLife?: number; color: string; size: number; vx?: number; vy?: number; rot?: number; }
 interface ChatMsg { id: number; user: string; msg: string; color: string; }
 
 interface Props {
@@ -289,13 +289,39 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         }
 
         // dead enemies
+        const SPLAT_EMOJIS = ["💀","🗿","🧠","👁️","🤡","💩","🥩","🦴","👽","🫠","😵","🤯","🍑","🧌","👹"];
+        const SPLAT_WORDS = ["SKIBIDI!","OHIO!","RIZZED!","COOKED!","FANUM!","GYATT!","SIGMA!","L+RATIO","NPC DOWN","BRAINROT!"];
         const stillAlive: Enemy[] = [];
         for (const e of s.enemies) {
           if (e.hp <= 0) {
             s.kills++;
             s.coins += 1 + (e.id === "ohio" ? 5 : 0);
             burst(e.pos, e.color, 20);
-            s.floats.push({ pos: { x: e.pos.x, y: e.pos.y }, text: "💀", life: 0.5, color: "#fff", size: 28 });
+            // brutal emoji splatter
+            const splatCount = 14 + Math.floor(Math.random() * 8);
+            for (let k = 0; k < splatCount; k++) {
+              const a = Math.random() * Math.PI * 2;
+              const sp = 120 + Math.random() * 280;
+              const emoji = SPLAT_EMOJIS[Math.floor(Math.random() * SPLAT_EMOJIS.length)];
+              s.floats.push({
+                pos: { x: e.pos.x, y: e.pos.y },
+                text: emoji,
+                life: 0.8 + Math.random() * 0.5,
+                color: "#fff",
+                size: 18 + Math.random() * 22,
+                vx: Math.cos(a) * sp,
+                vy: Math.sin(a) * sp,
+                rot: (Math.random() - 0.5) * 8,
+              } as any);
+            }
+            // big center word
+            s.floats.push({
+              pos: { x: e.pos.x, y: e.pos.y - 10 },
+              text: SPLAT_WORDS[Math.floor(Math.random() * SPLAT_WORDS.length)],
+              life: 0.9, color: "#ff5fa0", size: 30,
+              vx: 0, vy: -60, rot: (Math.random() - 0.5) * 0.6,
+            } as any);
+            sfx.hit();
             s.orbs.push({ pos: { ...e.pos }, xp: e.xp });
           } else stillAlive.push(e);
         }
@@ -336,7 +362,19 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         s.particles = s.particles.filter(p => p.life > 0);
 
         // floats
-        for (const f of s.floats) { f.pos.y -= 40 * dt; f.life -= dt; }
+        for (const f of s.floats) {
+          if (f.vx !== undefined || f.vy !== undefined) {
+            f.pos.x += (f.vx ?? 0) * dt;
+            f.pos.y += (f.vy ?? 0) * dt;
+            // gravity + drag for splatter chunks
+            f.vy = (f.vy ?? 0) + 600 * dt;
+            f.vx = (f.vx ?? 0) * 0.96;
+            if (f.rot !== undefined) f.rot += dt * 4;
+          } else {
+            f.pos.y -= 40 * dt;
+          }
+          f.life -= dt;
+        }
         s.floats = s.floats.filter(f => f.life > 0);
 
         // update HUD ~6 times/sec
@@ -404,12 +442,21 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
       // floats
       for (const f of s.floats) {
-        ctx.globalAlpha = Math.max(0, f.life / 0.6);
+        ctx.globalAlpha = Math.max(0, Math.min(1, f.life / 0.6));
         ctx.font = `bold ${f.size}px Impact, sans-serif`;
         ctx.fillStyle = f.color;
         ctx.strokeStyle = "#000"; ctx.lineWidth = 3;
-        ctx.strokeText(f.text, f.pos.x, f.pos.y);
-        ctx.fillText(f.text, f.pos.x, f.pos.y);
+        if (f.rot) {
+          ctx.save();
+          ctx.translate(f.pos.x, f.pos.y);
+          ctx.rotate(f.rot);
+          ctx.strokeText(f.text, 0, 0);
+          ctx.fillText(f.text, 0, 0);
+          ctx.restore();
+        } else {
+          ctx.strokeText(f.text, f.pos.x, f.pos.y);
+          ctx.fillText(f.text, f.pos.x, f.pos.y);
+        }
       }
       ctx.globalAlpha = 1;
 
