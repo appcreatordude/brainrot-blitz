@@ -332,18 +332,30 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
               vx: 0, vy: -60, rot: (Math.random() - 0.5) * 0.6,
             } as any);
             sfx.hit();
-            s.orbs.push({ pos: { ...e.pos }, xp: e.xp });
+            const dropCount = e.id === "ohio" ? 4 : e.id === "microwave" ? 2 : 1;
+            for (let k = 0; k < dropCount; k++) {
+              s.orbs.push(makeNugget(e.pos, Math.max(2, Math.ceil(e.xp * 1.8))));
+            }
           } else stillAlive.push(e);
         }
         s.enemies = stillAlive;
 
-        // orbs magnet & pickup
+        // nuggets: physics toss + gentle magnet only when close
         for (const o of s.orbs) {
+          // toss physics decays
+          o.pos.x += o.vx * dt;
+          o.pos.y += o.vy * dt;
+          o.vx *= 0.92;
+          o.vy = o.vy * 0.92 + 240 * dt; // gravity-ish settle
+          if (Math.abs(o.vy) < 30) o.vy = 0;
+          if (Math.abs(o.vx) < 10) o.vx = 0;
+
           const dx = s.player.pos.x - o.pos.x;
           const dy = s.player.pos.y - o.pos.y;
           const d = Math.hypot(dx, dy) || 1;
-          if (d < s.stats.pickupRange) {
-            const pull = 400 * (1 - d / s.stats.pickupRange) + 100;
+          const magnetRange = Math.min(90, s.stats.pickupRange * 0.45);
+          if (d < magnetRange) {
+            const pull = 260 * (1 - d / magnetRange) + 60;
             o.pos.x += (dx / d) * pull * dt;
             o.pos.y += (dy / d) * pull * dt;
           }
