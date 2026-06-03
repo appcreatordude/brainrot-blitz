@@ -577,23 +577,53 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       for (let x = 0; x < CANVAS_W; x += 60) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, CANVAS_H); ctx.stroke(); }
       for (let y = 0; y < CANVAS_H; y += 60) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(CANVAS_W, y); ctx.stroke(); }
 
-      // orbs
-      ctx.font = "16px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      // nuggets (brainrot xp drops) — bobbing glowing emoji
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
       for (const o of s.orbs) {
-        ctx.shadowBlur = 12; ctx.shadowColor = "#5feaff";
-        ctx.fillStyle = "#5feaff"; ctx.beginPath(); ctx.arc(o.pos.x, o.pos.y, 6, 0, Math.PI * 2); ctx.fill();
+        const age = s.time - o.born;
+        const bob = Math.sin((s.time + o.born) * 6) * 3;
+        const pulse = 1 + Math.sin(s.time * 8 + o.born * 9) * 0.12;
+        const size = 26 * pulse;
+        ctx.save();
+        ctx.shadowBlur = 22;
+        ctx.shadowColor = "#b8ff5f";
+        ctx.fillStyle = `rgba(184,255,95,${0.18 + Math.sin(s.time * 6) * 0.08})`;
+        ctx.beginPath(); ctx.arc(o.pos.x, o.pos.y + bob, 18, 0, Math.PI * 2); ctx.fill();
+        ctx.font = `${size}px sans-serif`;
+        ctx.shadowBlur = 14; ctx.shadowColor = "#5feaff";
+        ctx.fillText(o.emoji, o.pos.x, o.pos.y + bob);
+        ctx.restore();
+        if (age < 0.25) {
+          ctx.globalAlpha = 1 - age / 0.25;
+          ctx.strokeStyle = "#b8ff5f"; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(o.pos.x, o.pos.y + bob, 14 + age * 60, 0, Math.PI * 2); ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
       }
       ctx.shadowBlur = 0;
 
-      // enemies
-      ctx.font = "36px sans-serif";
+      // enemies — beefy glow + outlined emoji for visibility
       for (const e of s.enemies) {
+        const auraR = e.size * 0.95;
+        const aGrad = ctx.createRadialGradient(e.pos.x, e.pos.y, 4, e.pos.x, e.pos.y, auraR);
+        aGrad.addColorStop(0, e.color + "cc");
+        aGrad.addColorStop(0.6, e.color + "55");
+        aGrad.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = aGrad;
+        ctx.beginPath(); ctx.arc(e.pos.x, e.pos.y, auraR, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "rgba(0,0,0,0.55)";
+        ctx.beginPath(); ctx.arc(e.pos.x, e.pos.y, e.size * 0.55, 0, Math.PI * 2); ctx.fill();
+        ctx.save();
+        ctx.shadowBlur = 18; ctx.shadowColor = e.color;
+        ctx.font = `${Math.floor(e.size * 1.35)}px sans-serif`;
         ctx.fillText(e.emoji, e.pos.x, e.pos.y);
-        // hp bar
-        const w = 40, pct = e.hp / e.maxHp;
-        ctx.fillStyle = "rgba(0,0,0,0.6)"; ctx.fillRect(e.pos.x - w / 2, e.pos.y - e.size, w, 4);
+        ctx.restore();
+        const w = 46, pct = e.hp / e.maxHp;
+        ctx.fillStyle = "rgba(0,0,0,0.7)"; ctx.fillRect(e.pos.x - w / 2, e.pos.y - e.size, w, 5);
         ctx.fillStyle = pct > 0.5 ? "#7d4" : pct > 0.25 ? "#fb6" : "#f44";
-        ctx.fillRect(e.pos.x - w / 2, e.pos.y - e.size, w * pct, 4);
+        ctx.fillRect(e.pos.x - w / 2, e.pos.y - e.size, w * pct, 5);
+        ctx.strokeStyle = "rgba(255,255,255,0.4)"; ctx.lineWidth = 1;
+        ctx.strokeRect(e.pos.x - w / 2, e.pos.y - e.size, w, 5);
       }
 
       // bullets
