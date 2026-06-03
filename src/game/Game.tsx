@@ -8,7 +8,7 @@ interface Enemy { id: string; emoji: string; pos: Vec; hp: number; maxHp: number
 interface Bullet { pos: Vec; vel: Vec; dmg: number; life: number; crit: boolean; }
 interface Orb { pos: Vec; xp: number; }
 interface Particle { pos: Vec; vel: Vec; life: number; color: string; size: number; }
-interface FloatText { pos: Vec; text: string; life: number; color: string; size: number; }
+interface FloatText { pos: Vec; text: string; life: number; maxLife?: number; color: string; size: number; vx?: number; vy?: number; rot?: number; }
 interface ChatMsg { id: number; user: string; msg: string; color: string; }
 
 interface Props {
