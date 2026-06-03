@@ -393,8 +393,157 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         : "rgba(15, 8, 30, 1)";
       ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-      // grid
-      ctx.strokeStyle = "rgba(255,90,200,0.08)";
+      // ===== GIANT BRAINROT BOSS FACE (background) =====
+      {
+        const t = s.time;
+        const cx = CANVAS_W / 2;
+        const cy = CANVAS_H / 2 - 40;
+        const breathe = Math.sin(t * 1.4) * 18;
+        const headW = 620;
+        const headH = 760 + breathe;
+
+        const auraHue = s.rainbow ? (t * 200) % 360 : 300 + Math.sin(t * 0.7) * 30;
+        const grad = ctx.createRadialGradient(cx, cy, 60, cx, cy, 700);
+        grad.addColorStop(0, `hsla(${auraHue}, 90%, 35%, 0.55)`);
+        grad.addColorStop(0.4, `hsla(${(auraHue + 60) % 360}, 80%, 18%, 0.35)`);
+        grad.addColorStop(1, "rgba(15,8,30,0)");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+        ctx.strokeStyle = `hsla(${auraHue}, 100%, 60%, 0.18)`;
+        ctx.lineWidth = 2;
+        for (let i = 0; i < 4; i++) {
+          const r = 320 + i * 70 + Math.sin(t * 2 + i) * 12;
+          ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+        }
+
+        ctx.save();
+        ctx.shadowBlur = 80;
+        ctx.shadowColor = `hsl(${auraHue}, 100%, 55%)`;
+        const headGrad = ctx.createLinearGradient(cx, cy - headH / 2, cx, cy + headH / 2);
+        headGrad.addColorStop(0, "rgba(40, 18, 70, 0.85)");
+        headGrad.addColorStop(0.5, "rgba(70, 25, 110, 0.8)");
+        headGrad.addColorStop(1, "rgba(20, 10, 40, 0.85)");
+        ctx.fillStyle = headGrad;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, headW / 2, headH / 2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.fillStyle = "rgba(0,0,0,0.35)";
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + 220, 220, 110, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = `hsla(${auraHue}, 100%, 75%, 0.12)`;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy - 250, 200, 90, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // === EYES that follow player ===
+        const eyeOffX = 130;
+        const eyeY = cy - 90;
+        const px = s.player.pos.x;
+        const py = s.player.pos.y;
+        const drawEye = (ex: number) => {
+          ctx.fillStyle = "rgba(0,0,0,0.75)";
+          ctx.beginPath();
+          ctx.ellipse(ex, eyeY, 90, 70, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = "#fff8e7";
+          ctx.beginPath();
+          ctx.ellipse(ex, eyeY, 72, 54, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          const dx = px - ex, dy = py - eyeY;
+          const dist = Math.hypot(dx, dy) || 1;
+          const maxOff = 32;
+          const pxOff = (dx / dist) * Math.min(maxOff, dist / 8);
+          const pyOff = (dy / dist) * Math.min(maxOff * 0.75, dist / 10);
+
+          const irisHue = s.rainbow ? (t * 300) % 360 : 320;
+          const irisGrad = ctx.createRadialGradient(ex + pxOff, eyeY + pyOff, 4, ex + pxOff, eyeY + pyOff, 32);
+          irisGrad.addColorStop(0, `hsl(${irisHue}, 100%, 70%)`);
+          irisGrad.addColorStop(1, `hsl(${(irisHue + 40) % 360}, 100%, 35%)`);
+          ctx.fillStyle = irisGrad;
+          ctx.beginPath();
+          ctx.arc(ex + pxOff, eyeY + pyOff, 30, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = "#000";
+          ctx.beginPath();
+          ctx.arc(ex + pxOff, eyeY + pyOff, 14 + Math.sin(t * 3) * 2, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = "rgba(255,255,255,0.9)";
+          ctx.beginPath();
+          ctx.arc(ex + pxOff - 6, eyeY + pyOff - 6, 4, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = "rgba(255,40,80,0.4)";
+          ctx.lineWidth = 1.2;
+          for (let i = 0; i < 5; i++) {
+            const a = i * 1.3 + t * 0.2;
+            ctx.beginPath();
+            ctx.moveTo(ex + Math.cos(a) * 60, eyeY + Math.sin(a) * 45);
+            ctx.lineTo(ex + Math.cos(a) * 30, eyeY + Math.sin(a) * 22);
+            ctx.stroke();
+          }
+        };
+        drawEye(cx - eyeOffX);
+        drawEye(cx + eyeOffX);
+
+        ctx.strokeStyle = `hsla(${auraHue}, 100%, 60%, 0.7)`;
+        ctx.lineWidth = 10;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(cx - 220, eyeY - 80 + Math.sin(t * 2) * 6);
+        ctx.quadraticCurveTo(cx - 130, eyeY - 110, cx - 50, eyeY - 70);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(cx + 50, eyeY - 70);
+        ctx.quadraticCurveTo(cx + 130, eyeY - 110, cx + 220, eyeY - 80 + Math.sin(t * 2 + 1) * 6);
+        ctx.stroke();
+
+        const mouthY = cy + 160;
+        const mouthOpen = 30 + Math.abs(Math.sin(t * 1.8)) * 30;
+        ctx.fillStyle = "#1a0510";
+        ctx.beginPath();
+        ctx.ellipse(cx, mouthY, 180, mouthOpen, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#f4e9c1";
+        const teeth = 9;
+        const tw = 320 / teeth;
+        for (let i = 0; i < teeth; i++) {
+          const tx = cx - 160 + i * tw + tw / 2;
+          const th = 14 + ((i % 2) * 6);
+          ctx.fillRect(tx - tw / 2 + 2, mouthY - mouthOpen + 2, tw - 4, th);
+          ctx.fillRect(tx - tw / 2 + 2, mouthY + mouthOpen - th - 2, tw - 4, th);
+        }
+
+        ctx.font = "28px sans-serif";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        const orbitEmojis = ["💀","🗿","👁️","🧠","🤡","👽","🫠"];
+        for (let i = 0; i < orbitEmojis.length; i++) {
+          const a = t * 0.3 + (i / orbitEmojis.length) * Math.PI * 2;
+          const r = 380 + Math.sin(t + i) * 20;
+          const ox = cx + Math.cos(a) * r;
+          const oy = cy + Math.sin(a) * r * 0.9;
+          ctx.globalAlpha = 0.35;
+          ctx.fillText(orbitEmojis[i], ox, oy);
+        }
+        ctx.globalAlpha = 1;
+
+        const vg = ctx.createRadialGradient(cx, cy, 200, cx, cy, 900);
+        vg.addColorStop(0, "rgba(0,0,0,0)");
+        vg.addColorStop(1, "rgba(0,0,0,0.55)");
+        ctx.fillStyle = vg;
+        ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      }
+
+      // grid (subtle, over face)
+      ctx.strokeStyle = "rgba(255,90,200,0.05)";
       ctx.lineWidth = 1;
       for (let x = 0; x < CANVAS_W; x += 60) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, CANVAS_H); ctx.stroke(); }
       for (let y = 0; y < CANVAS_H; y += 60) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(CANVAS_W, y); ctx.stroke(); }
