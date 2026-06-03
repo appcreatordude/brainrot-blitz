@@ -362,7 +362,19 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         s.particles = s.particles.filter(p => p.life > 0);
 
         // floats
-        for (const f of s.floats) { f.pos.y -= 40 * dt; f.life -= dt; }
+        for (const f of s.floats) {
+          if (f.vx !== undefined || f.vy !== undefined) {
+            f.pos.x += (f.vx ?? 0) * dt;
+            f.pos.y += (f.vy ?? 0) * dt;
+            // gravity + drag for splatter chunks
+            f.vy = (f.vy ?? 0) + 600 * dt;
+            f.vx = (f.vx ?? 0) * 0.96;
+            if (f.rot !== undefined) f.rot += dt * 4;
+          } else {
+            f.pos.y -= 40 * dt;
+          }
+          f.life -= dt;
+        }
         s.floats = s.floats.filter(f => f.life > 0);
 
         // update HUD ~6 times/sec
