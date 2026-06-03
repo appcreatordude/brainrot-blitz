@@ -442,12 +442,21 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
       // floats
       for (const f of s.floats) {
-        ctx.globalAlpha = Math.max(0, f.life / 0.6);
+        ctx.globalAlpha = Math.max(0, Math.min(1, f.life / 0.6));
         ctx.font = `bold ${f.size}px Impact, sans-serif`;
         ctx.fillStyle = f.color;
         ctx.strokeStyle = "#000"; ctx.lineWidth = 3;
-        ctx.strokeText(f.text, f.pos.x, f.pos.y);
-        ctx.fillText(f.text, f.pos.x, f.pos.y);
+        if (f.rot) {
+          ctx.save();
+          ctx.translate(f.pos.x, f.pos.y);
+          ctx.rotate(f.rot);
+          ctx.strokeText(f.text, 0, 0);
+          ctx.fillText(f.text, 0, 0);
+          ctx.restore();
+        } else {
+          ctx.strokeText(f.text, f.pos.x, f.pos.y);
+          ctx.fillText(f.text, f.pos.x, f.pos.y);
+        }
       }
       ctx.globalAlpha = 1;
 
