@@ -6,7 +6,7 @@ import { sfx } from "./audio";
 interface Vec { x: number; y: number; }
 interface Enemy { id: string; emoji: string; pos: Vec; hp: number; maxHp: number; speed: number; dmg: number; xp: number; color: string; size: number; }
 interface Bullet { pos: Vec; vel: Vec; dmg: number; life: number; crit: boolean; }
-interface Orb { pos: Vec; xp: number; }
+interface Orb { pos: Vec; xp: number; emoji: string; born: number; vx: number; vy: number; }
 interface Particle { pos: Vec; vel: Vec; life: number; color: string; size: number; }
 interface FloatText { pos: Vec; text: string; life: number; maxLife?: number; color: string; size: number; vx?: number; vy?: number; rot?: number; }
 interface ChatMsg { id: number; user: string; msg: string; color: string; }
@@ -121,6 +121,16 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
     const s = state.current;
     let raf = 0;
 
+    const NUGGET_EMOJIS = ["🧠","🚽","🗿","💩","👁️","🍑","🤡","👽","🦷","🫠"];
+    const makeNugget = (pos: Vec, xp: number): Orb => ({
+      pos: { ...pos },
+      xp,
+      emoji: NUGGET_EMOJIS[Math.floor(Math.random() * NUGGET_EMOJIS.length)],
+      born: s.time,
+      vx: (Math.random() - 0.5) * 180,
+      vy: -120 - Math.random() * 120,
+    });
+
     const triggerChaos = () => {
       const evt = CHAOS_EVENTS[Math.floor(Math.random() * CHAOS_EVENTS.length)];
       setChaosBanner(evt);
@@ -137,9 +147,9 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         setRainbowMode(true); s.rainbow = true;
         setTimeout(() => { setRainbowMode(false); s.rainbow = false; }, 6000);
       } else if (roll < 0.55) {
-        // loot goblin: drop orbs everywhere
+        // loot goblin: drop nuggets everywhere
         for (let i = 0; i < 20; i++) {
-          s.orbs.push({ pos: { x: Math.random() * CANVAS_W, y: Math.random() * CANVAS_H }, xp: 3 });
+          s.orbs.push(makeNugget({ x: Math.random() * CANVAS_W, y: Math.random() * CANVAS_H }, 5));
         }
       } else if (roll < 0.7) {
         s.gravityFlip = 5;
@@ -322,26 +332,45 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
               vx: 0, vy: -60, rot: (Math.random() - 0.5) * 0.6,
             } as any);
             sfx.hit();
-            s.orbs.push({ pos: { ...e.pos }, xp: e.xp });
+            const dropCount = e.id === "ohio" ? 4 : e.id === "microwave" ? 2 : 1;
+            for (let k = 0; k < dropCount; k++) {
+              s.orbs.push(makeNugget(e.pos, Math.max(2, Math.ceil(e.xp * 1.8))));
+            }
           } else stillAlive.push(e);
         }
         s.enemies = stillAlive;
 
-        // orbs magnet & pickup
+        // nuggets: physics toss + gentle magnet only when close
         for (const o of s.orbs) {
+          // toss physics decays
+          o.pos.x += o.vx * dt;
+          o.pos.y += o.vy * dt;
+          o.vx *= 0.92;
+          o.vy = o.vy * 0.92 + 240 * dt; // gravity-ish settle
+          if (Math.abs(o.vy) < 30) o.vy = 0;
+          if (Math.abs(o.vx) < 10) o.vx = 0;
+
           const dx = s.player.pos.x - o.pos.x;
           const dy = s.player.pos.y - o.pos.y;
           const d = Math.hypot(dx, dy) || 1;
-          if (d < s.stats.pickupRange) {
-            const pull = 400 * (1 - d / s.stats.pickupRange) + 100;
+          const magnetRange = Math.min(90, s.stats.pickupRange * 0.45);
+          if (d < magnetRange) {
+            const pull = 260 * (1 - d / magnetRange) + 60;
             o.pos.x += (dx / d) * pull * dt;
             o.pos.y += (dy / d) * pull * dt;
           }
         }
         s.orbs = s.orbs.filter(o => {
-          if (Math.hypot(o.pos.x - s.player.pos.x, o.pos.y - s.player.pos.y) < 20) {
-            s.xp += o.xp * s.stats.xpGain;
+          if (Math.hypot(o.pos.x - s.player.pos.x, o.pos.y - s.player.pos.y) < 26) {
+            const gained = Math.ceil(o.xp * s.stats.xpGain);
+            s.xp += gained;
             sfx.xp();
+            s.floats.push({
+              pos: { x: o.pos.x, y: o.pos.y - 10 },
+              text: `+${gained} ${o.emoji}`,
+              life: 0.7, color: "#b8ff5f", size: 18,
+              vx: 0, vy: -80,
+            });
             if (s.xp >= s.xpNeeded) {
               s.xp -= s.xpNeeded;
               s.level++;
@@ -548,23 +577,53 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       for (let x = 0; x < CANVAS_W; x += 60) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, CANVAS_H); ctx.stroke(); }
       for (let y = 0; y < CANVAS_H; y += 60) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(CANVAS_W, y); ctx.stroke(); }
 
-      // orbs
-      ctx.font = "16px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      // nuggets (brainrot xp drops) — bobbing glowing emoji
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
       for (const o of s.orbs) {
-        ctx.shadowBlur = 12; ctx.shadowColor = "#5feaff";
-        ctx.fillStyle = "#5feaff"; ctx.beginPath(); ctx.arc(o.pos.x, o.pos.y, 6, 0, Math.PI * 2); ctx.fill();
+        const age = s.time - o.born;
+        const bob = Math.sin((s.time + o.born) * 6) * 3;
+        const pulse = 1 + Math.sin(s.time * 8 + o.born * 9) * 0.12;
+        const size = 26 * pulse;
+        ctx.save();
+        ctx.shadowBlur = 22;
+        ctx.shadowColor = "#b8ff5f";
+        ctx.fillStyle = `rgba(184,255,95,${0.18 + Math.sin(s.time * 6) * 0.08})`;
+        ctx.beginPath(); ctx.arc(o.pos.x, o.pos.y + bob, 18, 0, Math.PI * 2); ctx.fill();
+        ctx.font = `${size}px sans-serif`;
+        ctx.shadowBlur = 14; ctx.shadowColor = "#5feaff";
+        ctx.fillText(o.emoji, o.pos.x, o.pos.y + bob);
+        ctx.restore();
+        if (age < 0.25) {
+          ctx.globalAlpha = 1 - age / 0.25;
+          ctx.strokeStyle = "#b8ff5f"; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(o.pos.x, o.pos.y + bob, 14 + age * 60, 0, Math.PI * 2); ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
       }
       ctx.shadowBlur = 0;
 
-      // enemies
-      ctx.font = "36px sans-serif";
+      // enemies — beefy glow + outlined emoji for visibility
       for (const e of s.enemies) {
+        const auraR = e.size * 0.95;
+        const aGrad = ctx.createRadialGradient(e.pos.x, e.pos.y, 4, e.pos.x, e.pos.y, auraR);
+        aGrad.addColorStop(0, e.color + "cc");
+        aGrad.addColorStop(0.6, e.color + "55");
+        aGrad.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = aGrad;
+        ctx.beginPath(); ctx.arc(e.pos.x, e.pos.y, auraR, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "rgba(0,0,0,0.55)";
+        ctx.beginPath(); ctx.arc(e.pos.x, e.pos.y, e.size * 0.55, 0, Math.PI * 2); ctx.fill();
+        ctx.save();
+        ctx.shadowBlur = 18; ctx.shadowColor = e.color;
+        ctx.font = `${Math.floor(e.size * 1.35)}px sans-serif`;
         ctx.fillText(e.emoji, e.pos.x, e.pos.y);
-        // hp bar
-        const w = 40, pct = e.hp / e.maxHp;
-        ctx.fillStyle = "rgba(0,0,0,0.6)"; ctx.fillRect(e.pos.x - w / 2, e.pos.y - e.size, w, 4);
+        ctx.restore();
+        const w = 46, pct = e.hp / e.maxHp;
+        ctx.fillStyle = "rgba(0,0,0,0.7)"; ctx.fillRect(e.pos.x - w / 2, e.pos.y - e.size, w, 5);
         ctx.fillStyle = pct > 0.5 ? "#7d4" : pct > 0.25 ? "#fb6" : "#f44";
-        ctx.fillRect(e.pos.x - w / 2, e.pos.y - e.size, w * pct, 4);
+        ctx.fillRect(e.pos.x - w / 2, e.pos.y - e.size, w * pct, 5);
+        ctx.strokeStyle = "rgba(255,255,255,0.4)"; ctx.lineWidth = 1;
+        ctx.strokeRect(e.pos.x - w / 2, e.pos.y - e.size, w, 5);
       }
 
       // bullets
