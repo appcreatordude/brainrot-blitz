@@ -121,6 +121,16 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
     const s = state.current;
     let raf = 0;
 
+    const NUGGET_EMOJIS = ["🧠","🚽","🗿","💩","👁️","🍑","🤡","👽","🦷","🫠"];
+    const makeNugget = (pos: Vec, xp: number): Orb => ({
+      pos: { ...pos },
+      xp,
+      emoji: NUGGET_EMOJIS[Math.floor(Math.random() * NUGGET_EMOJIS.length)],
+      born: s.time,
+      vx: (Math.random() - 0.5) * 180,
+      vy: -120 - Math.random() * 120,
+    });
+
     const triggerChaos = () => {
       const evt = CHAOS_EVENTS[Math.floor(Math.random() * CHAOS_EVENTS.length)];
       setChaosBanner(evt);
