@@ -68,4 +68,6 @@ export const defaultSave = (): SaveData => ({
   lastDailyClaim: 0,
   dailyStreak: 0,
   unlockedItems: [],
+  leaderboard: [],
+  playerName: "",
 });
