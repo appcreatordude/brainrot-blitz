@@ -270,7 +270,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
               sfx.death();
               setTimeout(() => {
                 onClip(s.clipFrames);
-                onEnd(Math.floor(s.time) * 10 + s.kills * 5, s.coins);
+                onEnd(Math.floor(s.time) * 10 + s.kills * 5, s.coins, Math.floor(s.time), s.kills);
               }, 800);
             }
           }
