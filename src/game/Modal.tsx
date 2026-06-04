@@ -7,8 +7,10 @@ interface Props {
   save: SaveData;
   onChange: (s: SaveData) => void;
   onClose: () => void;
-  tab: "shop" | "skins" | "lootbox" | "battlepass" | "daily";
+  tab: "shop" | "skins" | "lootbox" | "battlepass" | "daily" | "leaderboard";
 }
+
+const MEDALS = ["🥇", "🥈", "🥉"];
 
 const LOOTBOX_PULLS: { emoji: string; name: string; rarity: Rarity; coins: number }[] = [
   { emoji: "🪙", name: "Coin Pile", rarity: "common", coins: 50 },
