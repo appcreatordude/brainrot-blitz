@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Game } from "@/game/Game";
 import { Modal } from "@/game/Modal";
 import { SKINS } from "@/game/data";
-import { defaultSave, type SaveData } from "@/game/types";
+import { defaultSave, type SaveData, type LeaderboardEntry } from "@/game/types";
 import { loadSave, saveGame } from "@/game/storage";
 import { sfx } from "@/game/audio";
 
@@ -18,7 +18,11 @@ export const Route = createFileRoute("/")({
 });
 
 type Screen = "menu" | "playing" | "gameover";
-type ModalTab = "shop" | "skins" | "lootbox" | "battlepass" | "daily" | null;
+type ModalTab = "shop" | "skins" | "lootbox" | "battlepass" | "daily" | "leaderboard" | null;
+
+const RANDOM_NAMES = ["skibidi", "ohio", "rizzler", "sigma", "gyatt", "fanum", "mewing", "based", "npc", "goon", "chad", "alpha"];
+const randomName = () => RANDOM_NAMES[Math.floor(Math.random() * RANDOM_NAMES.length)] + Math.floor(Math.random() * 9999);
+
 
 function Index() {
   const [save, setSave] = useState<SaveData>(defaultSave());
@@ -26,11 +30,16 @@ function Index() {
   const [modal, setModal] = useState<ModalTab>(null);
   const [lastScore, setLastScore] = useState(0);
   const [lastRunCoins, setLastRunCoins] = useState(0);
+  const [lastRank, setLastRank] = useState<number | null>(null);
   const [clipFrames, setClipFrames] = useState<string[]>([]);
   const [showClip, setShowClip] = useState(false);
   const [clipFrame, setClipFrame] = useState(0);
 
-  useEffect(() => { setSave(loadSave()); }, []);
+  useEffect(() => {
+    const loaded = loadSave();
+    if (!loaded.playerName) loaded.playerName = randomName();
+    setSave(loaded);
+  }, []);
   useEffect(() => { saveGame(save); }, [save]);
 
   // clip playback
@@ -45,18 +54,33 @@ function Index() {
     setScreen("playing");
   };
 
-  const onGameEnd = (score: number, coins: number) => {
+  const onGameEnd = (score: number, coins: number, time: number, kills: number) => {
     setLastScore(score);
     setLastRunCoins(coins);
-    setSave(s => ({
-      ...s,
-      highScore: Math.max(s.highScore, score),
-      totalRuns: s.totalRuns + 1,
-      coins: s.coins + coins,
-      battlePassXp: s.battlePassXp + Math.floor(score / 10),
-    }));
+    setSave(s => {
+      const entry: LeaderboardEntry = {
+        name: s.playerName || randomName(),
+        score, time, kills,
+        date: Date.now(),
+        skin: equippedSkin,
+      };
+      const leaderboard = [...s.leaderboard, entry]
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 10);
+      const rank = leaderboard.indexOf(entry);
+      setLastRank(rank >= 0 ? rank + 1 : null);
+      return {
+        ...s,
+        highScore: Math.max(s.highScore, score),
+        totalRuns: s.totalRuns + 1,
+        coins: s.coins + coins,
+        battlePassXp: s.battlePassXp + Math.floor(score / 10),
+        leaderboard,
+      };
+    });
     setScreen("gameover");
   };
+
 
   const equippedSkin = SKINS.find(s => s.id === save.equippedSkin)?.emoji ?? "🤡";
 
@@ -85,6 +109,15 @@ function Index() {
             </div>
           </div>
 
+          {lastRank !== null && (
+            <div className="mb-3 px-4 py-2 rounded-xl bg-[var(--neon-lime)]/15 border-2 border-[var(--neon-lime)] animate-pop">
+              <div className="text-xs text-white/70">LEADERBOARD</div>
+              <div className="text-xl font-black neon-text-lime">
+                {lastRank === 1 ? "🥇 #1 GOAT OF OHIO" : `#${lastRank} on the board 🔥`}
+              </div>
+            </div>
+          )}
+
           <div className="flex gap-2 mb-3">
             <button onClick={startGame} className="chaos-btn flex-1 py-4 active:[&]:chaos-btn-active">REMATCH 🔥</button>
             <button onClick={() => setShowClip(true)} disabled={!clipFrames.length}
@@ -92,7 +125,12 @@ function Index() {
               📹 CLIP
             </button>
           </div>
-          <button onClick={() => setScreen("menu")} className="text-xs text-white/60 underline">back to menu</button>
+          <div className="flex gap-2 justify-center text-xs">
+            <button onClick={() => setModal("leaderboard")} className="text-[var(--neon-lime)] underline">🏆 leaderboard</button>
+            <span className="text-white/30">·</span>
+            <button onClick={() => setScreen("menu")} className="text-white/60 underline">back to menu</button>
+          </div>
+
         </div>
 
         {showClip && (
@@ -104,6 +142,8 @@ function Index() {
             </div>
           </div>
         )}
+
+        {modal && <Modal save={save} onChange={setSave} onClose={() => setModal(null)} tab={modal} />}
       </div>
     );
   }
@@ -145,7 +185,7 @@ function Index() {
             { tab: "battlepass" as const, label: "Pass", emoji: "🏅" },
             { tab: "skins" as const, label: "Skins", emoji: "🎭" },
             { tab: "shop" as const, label: "Shop", emoji: "💰" },
-            { tab: null, label: "Credits", emoji: "💀" },
+            { tab: "leaderboard" as const, label: "Leaders", emoji: "🏆" },
           ].map((b, i) => (
             <button key={i} onClick={() => b.tab && setModal(b.tab)}
               className="p-2 rounded-xl bg-card border-2 border-[var(--neon-purple)] hover:scale-105 active:scale-95 transition-transform">

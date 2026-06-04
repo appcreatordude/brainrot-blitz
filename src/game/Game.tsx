@@ -13,7 +13,7 @@ interface ChatMsg { id: number; user: string; msg: string; color: string; }
 
 interface Props {
   save: SaveData;
-  onEnd: (score: number, coins: number) => void;
+  onEnd: (score: number, coins: number, time: number, kills: number) => void;
   onClip: (frames: string[]) => void;
   skin: string;
 }
@@ -270,7 +270,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
               sfx.death();
               setTimeout(() => {
                 onClip(s.clipFrames);
-                onEnd(Math.floor(s.time) * 10 + s.kills * 5, s.coins);
+                onEnd(Math.floor(s.time) * 10 + s.kills * 5, s.coins, Math.floor(s.time), s.kills);
               }, 800);
             }
           }
@@ -422,8 +422,10 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         : "rgba(15, 8, 30, 1)";
       ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-      // ===== GIANT BRAINROT BOSS FACE (background) =====
+      // ===== GIANT BRAINROT BOSS FACE (background, faded so foreground stays readable) =====
       {
+        ctx.save();
+        ctx.globalAlpha = 0.5;
         const t = s.time;
         const cx = CANVAS_W / 2;
         const cy = CANVAS_H / 2 - 40;
@@ -569,6 +571,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         vg.addColorStop(1, "rgba(0,0,0,0.55)");
         ctx.fillStyle = vg;
         ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+        ctx.restore();
       }
 
       // grid (subtle, over face)
@@ -634,10 +637,27 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       }
       ctx.shadowBlur = 0;
 
-      // player
-      ctx.shadowBlur = 20; ctx.shadowColor = "#ff5fa0";
-      ctx.font = "44px sans-serif";
-      ctx.fillText(skin, s.player.pos.x, s.player.pos.y);
+      // player — bright halo ring + glowing emoji so you can always find yourself
+      {
+        const px = s.player.pos.x, py = s.player.pos.y;
+        const pulse = 1 + Math.sin(s.time * 6) * 0.15;
+        const ringR = 38 * pulse;
+        const ringGrad = ctx.createRadialGradient(px, py, 6, px, py, ringR);
+        ringGrad.addColorStop(0, "rgba(95,234,255,0.55)");
+        ringGrad.addColorStop(0.6, "rgba(255,95,160,0.35)");
+        ringGrad.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = ringGrad;
+        ctx.beginPath(); ctx.arc(px, py, ringR, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(px, py, 30, 0, Math.PI * 2); ctx.stroke();
+        ctx.save();
+        ctx.shadowBlur = 25; ctx.shadowColor = "#5feaff";
+        ctx.font = "48px sans-serif";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillStyle = "#fff";
+        ctx.fillText(skin, px, py);
+        ctx.restore();
+      }
       ctx.shadowBlur = 0;
 
       // particles

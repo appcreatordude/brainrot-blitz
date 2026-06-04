@@ -21,6 +21,15 @@ export interface PlayerStats {
   xpGain: number;
 }
 
+export interface LeaderboardEntry {
+  name: string;
+  score: number;
+  time: number;
+  kills: number;
+  date: number;
+  skin: string;
+}
+
 export interface SaveData {
   highScore: number;
   totalRuns: number;
@@ -32,6 +41,8 @@ export interface SaveData {
   lastDailyClaim: number;
   dailyStreak: number;
   unlockedItems: string[];
+  leaderboard: LeaderboardEntry[];
+  playerName: string;
 }
 
 export const defaultStats = (): PlayerStats => ({
@@ -57,4 +68,6 @@ export const defaultSave = (): SaveData => ({
   lastDailyClaim: 0,
   dailyStreak: 0,
   unlockedItems: [],
+  leaderboard: [],
+  playerName: "",
 });

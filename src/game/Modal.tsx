@@ -7,8 +7,10 @@ interface Props {
   save: SaveData;
   onChange: (s: SaveData) => void;
   onClose: () => void;
-  tab: "shop" | "skins" | "lootbox" | "battlepass" | "daily";
+  tab: "shop" | "skins" | "lootbox" | "battlepass" | "daily" | "leaderboard";
 }
+
+const MEDALS = ["🥇", "🥈", "🥉"];
 
 const LOOTBOX_PULLS: { emoji: string; name: string; rarity: Rarity; coins: number }[] = [
   { emoji: "🪙", name: "Coin Pile", rarity: "common", coins: 50 },
@@ -200,6 +202,34 @@ export function Modal({ save, onChange, onClose, tab }: Props) {
               className="chaos-btn px-8 py-4 text-lg active:[&]:chaos-btn-active disabled:opacity-50">
               {canDaily ? "CLAIM (+coins)" : "COME BACK TOMORROW"}
             </button>
+          </div>
+        )}
+
+        {tab === "leaderboard" && (
+          <div className="flex flex-col gap-2">
+            <div className="text-center text-xs text-white/60 mb-1">top 10 cooked goons of all time 💀</div>
+            {save.leaderboard.length === 0 && (
+              <div className="text-center text-white/50 py-8">no runs yet — go get cooked</div>
+            )}
+            {save.leaderboard.slice(0, 10).map((e, i) => {
+              const isYou = e.name === save.playerName;
+              return (
+                <div key={i}
+                  className={`flex items-center gap-3 p-2 rounded-lg border-2 ${isYou ? "border-[var(--neon-lime)] bg-[var(--neon-lime)]/10" : "border-white/10 bg-black/40"}`}>
+                  <div className="text-xl w-8 text-center font-black">
+                    {MEDALS[i] ?? <span className="text-white/60 text-sm">#{i + 1}</span>}
+                  </div>
+                  <div className="text-3xl">{e.skin}</div>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-black text-white truncate">
+                      {e.name} {isYou && <span className="text-[10px] neon-text-lime">(YOU)</span>}
+                    </div>
+                    <div className="text-[10px] text-white/60">💀 {e.kills} · ⏱ {e.time}s</div>
+                  </div>
+                  <div className="text-lg font-black neon-text-yellow">{e.score}</div>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
