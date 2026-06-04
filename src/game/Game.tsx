@@ -186,7 +186,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         id: type.id, emoji: type.emoji,
         pos, hp: type.hp * scale, maxHp: type.hp * scale,
         speed: type.speed, dmg: type.dmg, xp: type.xp,
-        color: type.color, size: type.id === "ohio" ? 50 : 35,
+        color: type.color, size: type.id === "ohio" ? 66 : 48,
       });
     };
 
@@ -438,7 +438,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       // ===== GIANT BRAINROT BOSS FACE (background, faded so foreground stays readable) =====
       {
         ctx.save();
-        ctx.globalAlpha = 0.5;
+        ctx.globalAlpha = 0.28;
         const t = s.time;
         const cx = CANVAS_W / 2;
         const cy = CANVAS_H / 2 - 40;
@@ -581,7 +581,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
         const vg = ctx.createRadialGradient(cx, cy, 200, cx, cy, 900);
         vg.addColorStop(0, "rgba(0,0,0,0)");
-        vg.addColorStop(1, "rgba(0,0,0,0.55)");
+        vg.addColorStop(1, "rgba(0,0,0,0.32)");
         ctx.fillStyle = vg;
         ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
         ctx.restore();
@@ -620,13 +620,15 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
       // enemies — beefy glow + outlined emoji for visibility
       for (const e of s.enemies) {
-        const auraR = e.size * 0.95;
+        const auraR = e.size * 1.45;
         const aGrad = ctx.createRadialGradient(e.pos.x, e.pos.y, 4, e.pos.x, e.pos.y, auraR);
         aGrad.addColorStop(0, colorWithAlpha(e.color, 0.9));
         aGrad.addColorStop(0.6, colorWithAlpha(e.color, 0.45));
         aGrad.addColorStop(1, "rgba(0,0,0,0)");
         ctx.fillStyle = aGrad;
         ctx.beginPath(); ctx.arc(e.pos.x, e.pos.y, auraR, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = e.color; ctx.lineWidth = 7;
+        ctx.beginPath(); ctx.arc(e.pos.x, e.pos.y, e.size * 0.86, 0, Math.PI * 2); ctx.stroke();
         ctx.fillStyle = "rgba(0,0,0,0.82)";
         ctx.beginPath(); ctx.arc(e.pos.x, e.pos.y, e.size * 0.7, 0, Math.PI * 2); ctx.fill();
         ctx.strokeStyle = "rgba(255,255,255,0.92)"; ctx.lineWidth = 3;
