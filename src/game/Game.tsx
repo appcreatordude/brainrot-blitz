@@ -21,6 +21,19 @@ interface Props {
 const CANVAS_W = 800;
 const CANVAS_H = 1200;
 
+const colorWithAlpha = (color: string, alpha: number) => {
+  if (!color.startsWith("#")) return color;
+  const hex = color.slice(1);
+  const full = hex.length === 3
+    ? hex.split("").map(c => c + c).join("")
+    : hex.padEnd(6, "0").slice(0, 6);
+  const value = Number.parseInt(full, 16);
+  const r = (value >> 16) & 255;
+  const g = (value >> 8) & 255;
+  const b = value & 255;
+  return `rgba(${r},${g},${b},${alpha})`;
+};
+
 export function Game({ save, onEnd, onClip, skin }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [paused, setPaused] = useState(false);
@@ -173,7 +186,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         id: type.id, emoji: type.emoji,
         pos, hp: type.hp * scale, maxHp: type.hp * scale,
         speed: type.speed, dmg: type.dmg, xp: type.xp,
-        color: type.color, size: type.id === "ohio" ? 50 : 35,
+        color: type.color, size: type.id === "ohio" ? 66 : 48,
       });
     };
 
@@ -425,7 +438,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       // ===== GIANT BRAINROT BOSS FACE (background, faded so foreground stays readable) =====
       {
         ctx.save();
-        ctx.globalAlpha = 0.5;
+        ctx.globalAlpha = 0.28;
         const t = s.time;
         const cx = CANVAS_W / 2;
         const cy = CANVAS_H / 2 - 40;
@@ -568,7 +581,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
         const vg = ctx.createRadialGradient(cx, cy, 200, cx, cy, 900);
         vg.addColorStop(0, "rgba(0,0,0,0)");
-        vg.addColorStop(1, "rgba(0,0,0,0.55)");
+        vg.addColorStop(1, "rgba(0,0,0,0.32)");
         ctx.fillStyle = vg;
         ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
         ctx.restore();
@@ -607,18 +620,24 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
       // enemies — beefy glow + outlined emoji for visibility
       for (const e of s.enemies) {
-        const auraR = e.size * 0.95;
+        const auraR = e.size * 1.45;
         const aGrad = ctx.createRadialGradient(e.pos.x, e.pos.y, 4, e.pos.x, e.pos.y, auraR);
-        aGrad.addColorStop(0, e.color + "cc");
-        aGrad.addColorStop(0.6, e.color + "55");
+        aGrad.addColorStop(0, colorWithAlpha(e.color, 0.9));
+        aGrad.addColorStop(0.6, colorWithAlpha(e.color, 0.45));
         aGrad.addColorStop(1, "rgba(0,0,0,0)");
         ctx.fillStyle = aGrad;
         ctx.beginPath(); ctx.arc(e.pos.x, e.pos.y, auraR, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = "rgba(0,0,0,0.55)";
-        ctx.beginPath(); ctx.arc(e.pos.x, e.pos.y, e.size * 0.55, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = e.color; ctx.lineWidth = 7;
+        ctx.beginPath(); ctx.arc(e.pos.x, e.pos.y, e.size * 0.86, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = "rgba(0,0,0,0.82)";
+        ctx.beginPath(); ctx.arc(e.pos.x, e.pos.y, e.size * 0.7, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.92)"; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(e.pos.x, e.pos.y, e.size * 0.72, 0, Math.PI * 2); ctx.stroke();
         ctx.save();
-        ctx.shadowBlur = 18; ctx.shadowColor = e.color;
-        ctx.font = `${Math.floor(e.size * 1.35)}px sans-serif`;
+        ctx.shadowBlur = 26; ctx.shadowColor = e.color;
+        ctx.font = `${Math.floor(e.size * 1.55)}px sans-serif`;
+        ctx.lineWidth = 7; ctx.strokeStyle = "rgba(0,0,0,0.95)";
+        ctx.strokeText(e.emoji, e.pos.x, e.pos.y);
         ctx.fillText(e.emoji, e.pos.x, e.pos.y);
         ctx.restore();
         const w = 46, pct = e.hp / e.maxHp;
@@ -648,13 +667,17 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         ringGrad.addColorStop(1, "rgba(0,0,0,0)");
         ctx.fillStyle = ringGrad;
         ctx.beginPath(); ctx.arc(px, py, ringR, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(px, py, 30, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = "rgba(0,0,0,0.82)";
+        ctx.beginPath(); ctx.arc(px, py, 34, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,1)"; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.arc(px, py, 34, 0, Math.PI * 2); ctx.stroke();
         ctx.save();
-        ctx.shadowBlur = 25; ctx.shadowColor = "#5feaff";
-        ctx.font = "48px sans-serif";
+        ctx.shadowBlur = 32; ctx.shadowColor = "#5feaff";
+        ctx.font = "56px sans-serif";
         ctx.textAlign = "center"; ctx.textBaseline = "middle";
         ctx.fillStyle = "#fff";
+        ctx.lineWidth = 8; ctx.strokeStyle = "rgba(0,0,0,0.96)";
+        ctx.strokeText(skin, px, py);
         ctx.fillText(skin, px, py);
         ctx.restore();
       }
