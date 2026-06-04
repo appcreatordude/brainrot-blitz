@@ -142,6 +142,8 @@ function Index() {
             </div>
           </div>
         )}
+
+        {modal && <Modal save={save} onChange={setSave} onClose={() => setModal(null)} tab={modal} />}
       </div>
     );
   }
