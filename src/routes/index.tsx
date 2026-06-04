@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Game } from "@/game/Game";
 import { Modal } from "@/game/Modal";
 import { SKINS } from "@/game/data";
-import { defaultSave, type SaveData } from "@/game/types";
+import { defaultSave, type SaveData, type LeaderboardEntry } from "@/game/types";
 import { loadSave, saveGame } from "@/game/storage";
 import { sfx } from "@/game/audio";
 
@@ -18,7 +18,11 @@ export const Route = createFileRoute("/")({
 });
 
 type Screen = "menu" | "playing" | "gameover";
-type ModalTab = "shop" | "skins" | "lootbox" | "battlepass" | "daily" | null;
+type ModalTab = "shop" | "skins" | "lootbox" | "battlepass" | "daily" | "leaderboard" | null;
+
+const RANDOM_NAMES = ["skibidi", "ohio", "rizzler", "sigma", "gyatt", "fanum", "mewing", "based", "npc", "goon", "chad", "alpha"];
+const randomName = () => RANDOM_NAMES[Math.floor(Math.random() * RANDOM_NAMES.length)] + Math.floor(Math.random() * 9999);
+
 
 function Index() {
   const [save, setSave] = useState<SaveData>(defaultSave());
