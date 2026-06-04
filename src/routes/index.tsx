@@ -109,6 +109,15 @@ function Index() {
             </div>
           </div>
 
+          {lastRank !== null && (
+            <div className="mb-3 px-4 py-2 rounded-xl bg-[var(--neon-lime)]/15 border-2 border-[var(--neon-lime)] animate-pop">
+              <div className="text-xs text-white/70">LEADERBOARD</div>
+              <div className="text-xl font-black neon-text-lime">
+                {lastRank === 1 ? "🥇 #1 GOAT OF OHIO" : `#${lastRank} on the board 🔥`}
+              </div>
+            </div>
+          )}
+
           <div className="flex gap-2 mb-3">
             <button onClick={startGame} className="chaos-btn flex-1 py-4 active:[&]:chaos-btn-active">REMATCH 🔥</button>
             <button onClick={() => setShowClip(true)} disabled={!clipFrames.length}
@@ -116,7 +125,12 @@ function Index() {
               📹 CLIP
             </button>
           </div>
-          <button onClick={() => setScreen("menu")} className="text-xs text-white/60 underline">back to menu</button>
+          <div className="flex gap-2 justify-center text-xs">
+            <button onClick={() => setModal("leaderboard")} className="text-[var(--neon-lime)] underline">🏆 leaderboard</button>
+            <span className="text-white/30">·</span>
+            <button onClick={() => setScreen("menu")} className="text-white/60 underline">back to menu</button>
+          </div>
+
         </div>
 
         {showClip && (
