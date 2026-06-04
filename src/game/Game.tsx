@@ -571,6 +571,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         vg.addColorStop(1, "rgba(0,0,0,0.55)");
         ctx.fillStyle = vg;
         ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+        ctx.restore();
       }
 
       // grid (subtle, over face)
