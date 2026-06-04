@@ -185,7 +185,7 @@ function Index() {
             { tab: "battlepass" as const, label: "Pass", emoji: "🏅" },
             { tab: "skins" as const, label: "Skins", emoji: "🎭" },
             { tab: "shop" as const, label: "Shop", emoji: "💰" },
-            { tab: null, label: "Credits", emoji: "💀" },
+            { tab: "leaderboard" as const, label: "Leaders", emoji: "🏆" },
           ].map((b, i) => (
             <button key={i} onClick={() => b.tab && setModal(b.tab)}
               className="p-2 rounded-xl bg-card border-2 border-[var(--neon-purple)] hover:scale-105 active:scale-95 transition-transform">
