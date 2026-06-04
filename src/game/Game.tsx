@@ -637,10 +637,27 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       }
       ctx.shadowBlur = 0;
 
-      // player
-      ctx.shadowBlur = 20; ctx.shadowColor = "#ff5fa0";
-      ctx.font = "44px sans-serif";
-      ctx.fillText(skin, s.player.pos.x, s.player.pos.y);
+      // player — bright halo ring + glowing emoji so you can always find yourself
+      {
+        const px = s.player.pos.x, py = s.player.pos.y;
+        const pulse = 1 + Math.sin(s.time * 6) * 0.15;
+        const ringR = 38 * pulse;
+        const ringGrad = ctx.createRadialGradient(px, py, 6, px, py, ringR);
+        ringGrad.addColorStop(0, "rgba(95,234,255,0.55)");
+        ringGrad.addColorStop(0.6, "rgba(255,95,160,0.35)");
+        ringGrad.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = ringGrad;
+        ctx.beginPath(); ctx.arc(px, py, ringR, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(px, py, 30, 0, Math.PI * 2); ctx.stroke();
+        ctx.save();
+        ctx.shadowBlur = 25; ctx.shadowColor = "#5feaff";
+        ctx.font = "48px sans-serif";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillStyle = "#fff";
+        ctx.fillText(skin, px, py);
+        ctx.restore();
+      }
       ctx.shadowBlur = 0;
 
       // particles
