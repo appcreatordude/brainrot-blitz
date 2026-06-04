@@ -13,7 +13,7 @@ interface ChatMsg { id: number; user: string; msg: string; color: string; }
 
 interface Props {
   save: SaveData;
-  onEnd: (score: number, coins: number) => void;
+  onEnd: (score: number, coins: number, time: number, kills: number) => void;
   onClip: (frames: string[]) => void;
   skin: string;
 }
