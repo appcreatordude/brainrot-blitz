@@ -422,8 +422,10 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         : "rgba(15, 8, 30, 1)";
       ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-      // ===== GIANT BRAINROT BOSS FACE (background) =====
+      // ===== GIANT BRAINROT BOSS FACE (background, faded so foreground stays readable) =====
       {
+        ctx.save();
+        ctx.globalAlpha = 0.5;
         const t = s.time;
         const cx = CANVAS_W / 2;
         const cy = CANVAS_H / 2 - 40;
