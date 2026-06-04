@@ -30,11 +30,16 @@ function Index() {
   const [modal, setModal] = useState<ModalTab>(null);
   const [lastScore, setLastScore] = useState(0);
   const [lastRunCoins, setLastRunCoins] = useState(0);
+  const [lastRank, setLastRank] = useState<number | null>(null);
   const [clipFrames, setClipFrames] = useState<string[]>([]);
   const [showClip, setShowClip] = useState(false);
   const [clipFrame, setClipFrame] = useState(0);
 
-  useEffect(() => { setSave(loadSave()); }, []);
+  useEffect(() => {
+    const loaded = loadSave();
+    if (!loaded.playerName) loaded.playerName = randomName();
+    setSave(loaded);
+  }, []);
   useEffect(() => { saveGame(save); }, [save]);
 
   // clip playback
@@ -49,18 +54,33 @@ function Index() {
     setScreen("playing");
   };
 
-  const onGameEnd = (score: number, coins: number) => {
+  const onGameEnd = (score: number, coins: number, time: number, kills: number) => {
     setLastScore(score);
     setLastRunCoins(coins);
-    setSave(s => ({
-      ...s,
-      highScore: Math.max(s.highScore, score),
-      totalRuns: s.totalRuns + 1,
-      coins: s.coins + coins,
-      battlePassXp: s.battlePassXp + Math.floor(score / 10),
-    }));
+    setSave(s => {
+      const entry: LeaderboardEntry = {
+        name: s.playerName || randomName(),
+        score, time, kills,
+        date: Date.now(),
+        skin: equippedSkin,
+      };
+      const leaderboard = [...s.leaderboard, entry]
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 10);
+      const rank = leaderboard.indexOf(entry);
+      setLastRank(rank >= 0 ? rank + 1 : null);
+      return {
+        ...s,
+        highScore: Math.max(s.highScore, score),
+        totalRuns: s.totalRuns + 1,
+        coins: s.coins + coins,
+        battlePassXp: s.battlePassXp + Math.floor(score / 10),
+        leaderboard,
+      };
+    });
     setScreen("gameover");
   };
+
 
   const equippedSkin = SKINS.find(s => s.id === save.equippedSkin)?.emoji ?? "🤡";
 
