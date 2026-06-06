@@ -741,6 +741,35 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       }
       ctx.globalAlpha = 1;
 
+      // ===== END WORLD SPACE =====
+      ctx.restore();
+
+      // ===== MINIMAP (screen-fixed) =====
+      {
+        const mmW = 140, mmH = 180;
+        const mmX = CANVAS_W - mmW - 16;
+        const mmY = 16;
+        ctx.save();
+        ctx.fillStyle = "rgba(0,0,0,0.55)";
+        ctx.fillRect(mmX, mmY, mmW, mmH);
+        ctx.strokeStyle = "#ff5fa0"; ctx.lineWidth = 2;
+        ctx.strokeRect(mmX, mmY, mmW, mmH);
+        const sx = mmW / WORLD_W, sy = mmH / WORLD_H;
+        // viewport rect
+        ctx.strokeStyle = "rgba(95,234,255,0.7)"; ctx.lineWidth = 1;
+        ctx.strokeRect(mmX + s.camera.x * sx, mmY + s.camera.y * sy, CANVAS_W * sx, CANVAS_H * sy);
+        // enemies
+        ctx.fillStyle = "#ff4060";
+        for (const e of s.enemies) {
+          ctx.fillRect(mmX + e.pos.x * sx - 1.5, mmY + e.pos.y * sy - 1.5, 3, 3);
+        }
+        // player
+        ctx.fillStyle = "#5feaff";
+        ctx.shadowBlur = 8; ctx.shadowColor = "#5feaff";
+        ctx.beginPath(); ctx.arc(mmX + s.player.pos.x * sx, mmY + s.player.pos.y * sy, 3.5, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+
       // capture last few seconds for "clip"
       s.clipTimer += dt;
       if (s.clipTimer > 0.5) {
