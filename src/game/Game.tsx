@@ -48,7 +48,8 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
   // Mutable game state in refs so we don't re-render every frame
   const state = useRef({
-    player: { pos: { x: CANVAS_W / 2, y: CANVAS_H / 2 } },
+    player: { pos: { x: WORLD_W / 2, y: WORLD_H / 2 } },
+    camera: { x: WORLD_W / 2 - CANVAS_W / 2, y: WORLD_H / 2 - CANVAS_H / 2 },
     stats: defaultStats(),
     enemies: [] as Enemy[],
     bullets: [] as Bullet[],
