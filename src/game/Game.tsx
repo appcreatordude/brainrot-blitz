@@ -500,8 +500,8 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         // === EYES that follow player ===
         const eyeOffX = 130;
         const eyeY = cy - 90;
-        const px = s.player.pos.x;
-        const py = s.player.pos.y;
+        const px = s.player.pos.x - s.camera.x;
+        const py = s.player.pos.y - s.camera.y;
         const drawEye = (ex: number) => {
           ctx.fillStyle = "rgba(0,0,0,0.75)";
           ctx.beginPath();
