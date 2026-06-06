@@ -163,9 +163,11 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         setRainbowMode(true); s.rainbow = true;
         setTimeout(() => { setRainbowMode(false); s.rainbow = false; }, 6000);
       } else if (roll < 0.55) {
-        // loot goblin: drop nuggets everywhere
+        // loot goblin: drop nuggets around player
         for (let i = 0; i < 20; i++) {
-          s.orbs.push(makeNugget({ x: Math.random() * CANVAS_W, y: Math.random() * CANVAS_H }, 5));
+          const a = Math.random() * Math.PI * 2;
+          const r = 80 + Math.random() * 300;
+          s.orbs.push(makeNugget({ x: s.player.pos.x + Math.cos(a) * r, y: s.player.pos.y + Math.sin(a) * r }, 5));
         }
       } else if (roll < 0.7) {
         s.gravityFlip = 5;
