@@ -20,6 +20,8 @@ interface Props {
 
 const CANVAS_W = 800;
 const CANVAS_H = 1200;
+const WORLD_W = 2800;
+const WORLD_H = 3600;
 
 const colorWithAlpha = (color: string, alpha: number) => {
   if (!color.startsWith("#")) return color;
@@ -46,7 +48,8 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
   // Mutable game state in refs so we don't re-render every frame
   const state = useRef({
-    player: { pos: { x: CANVAS_W / 2, y: CANVAS_H / 2 } },
+    player: { pos: { x: WORLD_W / 2, y: WORLD_H / 2 } },
+    camera: { x: WORLD_W / 2 - CANVAS_W / 2, y: WORLD_H / 2 - CANVAS_H / 2 },
     stats: defaultStats(),
     enemies: [] as Enemy[],
     bullets: [] as Bullet[],
@@ -160,9 +163,11 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         setRainbowMode(true); s.rainbow = true;
         setTimeout(() => { setRainbowMode(false); s.rainbow = false; }, 6000);
       } else if (roll < 0.55) {
-        // loot goblin: drop nuggets everywhere
+        // loot goblin: drop nuggets around player
         for (let i = 0; i < 20; i++) {
-          s.orbs.push(makeNugget({ x: Math.random() * CANVAS_W, y: Math.random() * CANVAS_H }, 5));
+          const a = Math.random() * Math.PI * 2;
+          const r = 80 + Math.random() * 300;
+          s.orbs.push(makeNugget({ x: s.player.pos.x + Math.cos(a) * r, y: s.player.pos.y + Math.sin(a) * r }, 5));
         }
       } else if (roll < 0.7) {
         s.gravityFlip = 5;
@@ -232,8 +237,16 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         const len = Math.hypot(mx, my) || 1;
         mx /= len; my /= len;
         if (s.gravityFlip > 0) { mx = -mx; my = -my; }
-        s.player.pos.x = Math.max(20, Math.min(CANVAS_W - 20, s.player.pos.x + mx * s.stats.speed * dt));
-        s.player.pos.y = Math.max(20, Math.min(CANVAS_H - 20, s.player.pos.y + my * s.stats.speed * dt));
+        s.player.pos.x = Math.max(20, Math.min(WORLD_W - 20, s.player.pos.x + mx * s.stats.speed * dt));
+        s.player.pos.y = Math.max(20, Math.min(WORLD_H - 20, s.player.pos.y + my * s.stats.speed * dt));
+
+        // camera follows player (smooth)
+        const camTargetX = s.player.pos.x - CANVAS_W / 2;
+        const camTargetY = s.player.pos.y - CANVAS_H / 2;
+        s.camera.x += (camTargetX - s.camera.x) * Math.min(1, dt * 6);
+        s.camera.y += (camTargetY - s.camera.y) * Math.min(1, dt * 6);
+        s.camera.x = Math.max(0, Math.min(WORLD_W - CANVAS_W, s.camera.x));
+        s.camera.y = Math.max(0, Math.min(WORLD_H - CANVAS_H, s.camera.y));
 
         // spawn
         s.spawnTimer -= dt;
@@ -487,8 +500,8 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         // === EYES that follow player ===
         const eyeOffX = 130;
         const eyeY = cy - 90;
-        const px = s.player.pos.x;
-        const py = s.player.pos.y;
+        const px = s.player.pos.x - s.camera.x;
+        const py = s.player.pos.y - s.camera.y;
         const drawEye = (ex: number) => {
           ctx.fillStyle = "rgba(0,0,0,0.75)";
           ctx.beginPath();
@@ -587,11 +600,28 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         ctx.restore();
       }
 
-      // grid (subtle, over face)
-      ctx.strokeStyle = "rgba(255,90,200,0.05)";
+      // ===== WORLD SPACE (camera-translated) =====
+      ctx.save();
+      ctx.translate(-s.camera.x, -s.camera.y);
+
+      // world bounds glow
+      ctx.strokeStyle = "rgba(255,90,200,0.35)";
+      ctx.lineWidth = 6;
+      ctx.shadowBlur = 30; ctx.shadowColor = "#ff5fa0";
+      ctx.strokeRect(0, 0, WORLD_W, WORLD_H);
+      ctx.shadowBlur = 0;
+
+      // world grid
+      ctx.strokeStyle = "rgba(255,90,200,0.07)";
       ctx.lineWidth = 1;
-      for (let x = 0; x < CANVAS_W; x += 60) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, CANVAS_H); ctx.stroke(); }
-      for (let y = 0; y < CANVAS_H; y += 60) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(CANVAS_W, y); ctx.stroke(); }
+      const gx0 = Math.floor(s.camera.x / 60) * 60;
+      const gy0 = Math.floor(s.camera.y / 60) * 60;
+      for (let x = gx0; x < s.camera.x + CANVAS_W + 60; x += 60) {
+        ctx.beginPath(); ctx.moveTo(x, Math.max(0, s.camera.y - 10)); ctx.lineTo(x, Math.min(WORLD_H, s.camera.y + CANVAS_H + 10)); ctx.stroke();
+      }
+      for (let y = gy0; y < s.camera.y + CANVAS_H + 60; y += 60) {
+        ctx.beginPath(); ctx.moveTo(Math.max(0, s.camera.x - 10), y); ctx.lineTo(Math.min(WORLD_W, s.camera.x + CANVAS_W + 10), y); ctx.stroke();
+      }
 
       // nuggets (brainrot xp drops) — bobbing glowing emoji
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
@@ -710,6 +740,35 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         }
       }
       ctx.globalAlpha = 1;
+
+      // ===== END WORLD SPACE =====
+      ctx.restore();
+
+      // ===== MINIMAP (screen-fixed) =====
+      {
+        const mmW = 140, mmH = 180;
+        const mmX = CANVAS_W - mmW - 16;
+        const mmY = 16;
+        ctx.save();
+        ctx.fillStyle = "rgba(0,0,0,0.55)";
+        ctx.fillRect(mmX, mmY, mmW, mmH);
+        ctx.strokeStyle = "#ff5fa0"; ctx.lineWidth = 2;
+        ctx.strokeRect(mmX, mmY, mmW, mmH);
+        const sx = mmW / WORLD_W, sy = mmH / WORLD_H;
+        // viewport rect
+        ctx.strokeStyle = "rgba(95,234,255,0.7)"; ctx.lineWidth = 1;
+        ctx.strokeRect(mmX + s.camera.x * sx, mmY + s.camera.y * sy, CANVAS_W * sx, CANVAS_H * sy);
+        // enemies
+        ctx.fillStyle = "#ff4060";
+        for (const e of s.enemies) {
+          ctx.fillRect(mmX + e.pos.x * sx - 1.5, mmY + e.pos.y * sy - 1.5, 3, 3);
+        }
+        // player
+        ctx.fillStyle = "#5feaff";
+        ctx.shadowBlur = 8; ctx.shadowColor = "#5feaff";
+        ctx.beginPath(); ctx.arc(mmX + s.player.pos.x * sx, mmY + s.player.pos.y * sy, 3.5, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
 
       // capture last few seconds for "clip"
       s.clipTimer += dt;
