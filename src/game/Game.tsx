@@ -600,11 +600,28 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         ctx.restore();
       }
 
-      // grid (subtle, over face)
-      ctx.strokeStyle = "rgba(255,90,200,0.05)";
+      // ===== WORLD SPACE (camera-translated) =====
+      ctx.save();
+      ctx.translate(-s.camera.x, -s.camera.y);
+
+      // world bounds glow
+      ctx.strokeStyle = "rgba(255,90,200,0.35)";
+      ctx.lineWidth = 6;
+      ctx.shadowBlur = 30; ctx.shadowColor = "#ff5fa0";
+      ctx.strokeRect(0, 0, WORLD_W, WORLD_H);
+      ctx.shadowBlur = 0;
+
+      // world grid
+      ctx.strokeStyle = "rgba(255,90,200,0.07)";
       ctx.lineWidth = 1;
-      for (let x = 0; x < CANVAS_W; x += 60) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, CANVAS_H); ctx.stroke(); }
-      for (let y = 0; y < CANVAS_H; y += 60) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(CANVAS_W, y); ctx.stroke(); }
+      const gx0 = Math.floor(s.camera.x / 60) * 60;
+      const gy0 = Math.floor(s.camera.y / 60) * 60;
+      for (let x = gx0; x < s.camera.x + CANVAS_W + 60; x += 60) {
+        ctx.beginPath(); ctx.moveTo(x, Math.max(0, s.camera.y - 10)); ctx.lineTo(x, Math.min(WORLD_H, s.camera.y + CANVAS_H + 10)); ctx.stroke();
+      }
+      for (let y = gy0; y < s.camera.y + CANVAS_H + 60; y += 60) {
+        ctx.beginPath(); ctx.moveTo(Math.max(0, s.camera.x - 10), y); ctx.lineTo(Math.min(WORLD_W, s.camera.x + CANVAS_W + 10), y); ctx.stroke();
+      }
 
       // nuggets (brainrot xp drops) — bobbing glowing emoji
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
