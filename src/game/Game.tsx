@@ -20,6 +20,8 @@ interface Props {
 
 const CANVAS_W = 800;
 const CANVAS_H = 1200;
+const WORLD_W = 2800;
+const WORLD_H = 3600;
 
 const colorWithAlpha = (color: string, alpha: number) => {
   if (!color.startsWith("#")) return color;
