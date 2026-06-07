@@ -827,8 +827,10 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
   // joystick handlers
   const joyRef = useRef<HTMLDivElement>(null);
+  const [joyPos, setJoyPos] = useState({ x: 0, y: 0 });
   const onJoyStart = (e: React.PointerEvent) => {
     state.current.joystick.active = true;
+    (e.target as Element).setPointerCapture?.(e.pointerId);
     onJoyMove(e);
   };
   const onJoyMove = (e: React.PointerEvent) => {
@@ -845,10 +847,12 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
     const ny = len > max ? (dy / len) : dy / max;
     state.current.joystick.dx = nx;
     state.current.joystick.dy = ny;
+    setJoyPos({ x: nx, y: ny });
   };
   const onJoyEnd = () => {
     state.current.joystick.active = false;
     state.current.joystick.dx = 0; state.current.joystick.dy = 0;
+    setJoyPos({ x: 0, y: 0 });
   };
 
   const xPct = Math.min(100, (hud.xp / hud.xpNeeded) * 100);
