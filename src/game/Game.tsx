@@ -268,14 +268,21 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
           if (nearest) {
             const baseAng = Math.atan2(nearest.pos.y - s.player.pos.y, nearest.pos.x - s.player.pos.x);
             const spread = 0.25;
+            const BULLET_EMOJIS = ["🚽","💀","🗿","🤡","👽","🦷","🍑","👁️","🧠","💩"];
+            const BULLET_COLORS = ["#ff5fa0","#5feaff","#b8ff5f","#ffd35f","#c97aff"];
             for (let i = 0; i < s.stats.projectiles; i++) {
               const a = baseAng + (i - (s.stats.projectiles - 1) / 2) * spread;
               const crit = Math.random() < s.stats.critChance;
               s.bullets.push({
                 pos: { ...s.player.pos },
-                vel: { x: Math.cos(a) * 500, y: Math.sin(a) * 500 },
+                vel: { x: Math.cos(a) * 520, y: Math.sin(a) * 520 },
                 dmg: s.stats.damage * (crit ? 2 : 1),
-                life: 1.2, crit,
+                life: 1.4, crit,
+                emoji: crit ? "💥" : BULLET_EMOJIS[Math.floor(Math.random() * BULLET_EMOJIS.length)],
+                rot: a,
+                rotSpeed: (Math.random() < 0.5 ? -1 : 1) * (8 + Math.random() * 10),
+                trail: [],
+                color: crit ? "#ffd35f" : BULLET_COLORS[Math.floor(Math.random() * BULLET_COLORS.length)],
               });
             }
             sfx.shoot();
