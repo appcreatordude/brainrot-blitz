@@ -19,6 +19,10 @@ export interface PlayerStats {
   pickupRange: number;
   critChance: number;
   xpGain: number;
+  orbiters: number;
+  regen: number;
+  armor: number; // 0..0.9 damage reduction
+  dodgeChance: number;
 }
 
 export interface LeaderboardEntry {
@@ -55,6 +59,10 @@ export const defaultStats = (): PlayerStats => ({
   pickupRange: 60,
   critChance: 0.05,
   xpGain: 1,
+  orbiters: 0,
+  regen: 0,
+  armor: 0,
+  dodgeChance: 0,
 });
 
 export const defaultSave = (): SaveData => ({

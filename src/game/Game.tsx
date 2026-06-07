@@ -1,10 +1,20 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { ENEMIES, UPGRADES, CHAT_MESSAGES, CHAT_USERS, CHAOS_EVENTS, RARITY_COLOR } from "./data";
+import { ENEMIES, UPGRADES, CHAT_MESSAGES, CHAT_USERS, CHAOS_EVENTS, RARITY_COLOR, type EnemyDef, type EnemyBehavior } from "./data";
 import { defaultStats, type PlayerStats, type Upgrade, type SaveData } from "./types";
 import { sfx } from "./audio";
 
 interface Vec { x: number; y: number; }
-interface Enemy { id: string; emoji: string; pos: Vec; hp: number; maxHp: number; speed: number; dmg: number; xp: number; color: string; size: number; }
+interface Enemy {
+  id: string; emoji: string; pos: Vec; hp: number; maxHp: number;
+  speed: number; dmg: number; xp: number; color: string; size: number;
+  behavior: EnemyBehavior;
+  phase: number; // for zigzag
+  shootTimer: number; // for shooter
+  dashTimer: number; dashVel: Vec; dashState: "idle" | "wind" | "dash"; // for dasher
+  flash: number; // hit flash 0..1
+  isBoss?: boolean;
+}
+interface EnemyBullet { pos: Vec; vel: Vec; life: number; dmg: number; emoji: string; rot: number; }
 interface Bullet { pos: Vec; vel: Vec; dmg: number; life: number; crit: boolean; emoji: string; rot: number; rotSpeed: number; trail: Vec[]; color: string; }
 interface Orb { pos: Vec; xp: number; emoji: string; born: number; vx: number; vy: number; }
 interface Particle { pos: Vec; vel: Vec; life: number; color: string; size: number; }
@@ -53,6 +63,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
     stats: defaultStats(),
     enemies: [] as Enemy[],
     bullets: [] as Bullet[],
+    enemyBullets: [] as EnemyBullet[],
     orbs: [] as Orb[],
     particles: [] as Particle[],
     floats: [] as FloatText[],
@@ -68,6 +79,11 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
     attackTimer: 0,
     chaosTimer: 0,
     chaosLevel: 0,
+    bossTimer: 90, // first boss at 90s
+    bossesKilled: 0,
+    regenAcc: 0,
+    iframes: 0,
+    hitFlash: 0,
     lastFrame: 0,
     alive: true,
     pausedRef: false,
@@ -179,20 +195,38 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       }
     };
 
-    const spawnEnemy = (type: typeof ENEMIES[number]) => {
+    const spawnEnemy = (type: EnemyDef) => {
       const angle = Math.random() * Math.PI * 2;
       const dist = 600;
       const pos = {
         x: s.player.pos.x + Math.cos(angle) * dist,
         y: s.player.pos.y + Math.sin(angle) * dist,
       };
-      const scale = 1 + s.chaosLevel * 0.15;
+      // gentle ramp: ~0% bonus first 2 min, +60% by 5 min, then ohio scaling
+      const t = s.time;
+      const scale = 1 + Math.max(0, (t - 60) / 240) + s.chaosLevel * 0.1;
+      const isBoss = type.behavior === "boss";
       s.enemies.push({
         id: type.id, emoji: type.emoji,
         pos, hp: type.hp * scale, maxHp: type.hp * scale,
         speed: type.speed, dmg: type.dmg, xp: type.xp,
-        color: type.color, size: type.id === "ohio" ? 66 : 48,
+        color: type.color,
+        size: type.size ?? (type.id === "ohio" ? 66 : 48),
+        behavior: type.behavior ?? "chase",
+        phase: Math.random() * Math.PI * 2,
+        shootTimer: 1.5 + Math.random() * 1.5,
+        dashTimer: 2 + Math.random() * 2,
+        dashVel: { x: 0, y: 0 },
+        dashState: "idle",
+        flash: 0,
+        isBoss,
       });
+      if (isBoss) {
+        setChaosBanner("👑 MEGA OHIO LORD HAS ARRIVED 👑");
+        setScreenShake(20);
+        pushChat("BOSS SPAWNED 💀💀💀", "💀SYSTEM💀");
+        setTimeout(() => setChaosBanner(null), 2200);
+      }
     };
 
     const burst = (pos: Vec, color: string, n = 12) => {
@@ -248,13 +282,41 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         s.camera.x = Math.max(0, Math.min(WORLD_W - CANVAS_W, s.camera.x));
         s.camera.y = Math.max(0, Math.min(WORLD_H - CANVAS_H, s.camera.y));
 
-        // spawn
+        // spawn (gentler early, ramps after 60s)
         s.spawnTimer -= dt;
         if (s.spawnTimer <= 0) {
-          s.spawnTimer = Math.max(0.25, 1.5 - s.chaosLevel * 0.15);
-          const idx = Math.min(ENEMIES.length - 1, Math.floor(Math.random() * (2 + s.chaosLevel * 0.5)));
-          spawnEnemy(ENEMIES[idx]);
+          const t = s.time;
+          // interval: 2.2s at start → 0.35s after ~5 min
+          const interval = Math.max(0.35, 2.2 - t / 180 - s.chaosLevel * 0.08);
+          s.spawnTimer = interval;
+          // available enemy pool grows over time (skip boss=last)
+          const pool = ENEMIES.filter(e => e.behavior !== "boss");
+          const maxIdx = Math.min(pool.length, 2 + Math.floor(t / 30));
+          const pick = pool[Math.floor(Math.random() * maxIdx)];
+          spawnEnemy(pick);
+          // occasional ohio after 2 min
+          if (t > 120 && Math.random() < 0.08) spawnEnemy(pool[pool.length - 1]);
         }
+
+        // boss every 90s
+        s.bossTimer -= dt;
+        if (s.bossTimer <= 0) {
+          s.bossTimer = 90;
+          const boss = ENEMIES.find(e => e.behavior === "boss");
+          if (boss) spawnEnemy(boss);
+        }
+
+        // regen
+        if (s.stats.regen > 0 && s.stats.hp < s.stats.maxHp) {
+          s.regenAcc += s.stats.regen * dt;
+          if (s.regenAcc >= 1) {
+            const heal = Math.floor(s.regenAcc);
+            s.regenAcc -= heal;
+            s.stats.hp = Math.min(s.stats.maxHp, s.stats.hp + heal);
+          }
+        }
+        s.iframes = Math.max(0, s.iframes - dt);
+        s.hitFlash = Math.max(0, s.hitFlash - dt * 3);
 
         // auto attack: find nearest enemy
         s.attackTimer -= dt;
@@ -289,25 +351,127 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
           }
         }
 
-        // update enemies
+        const hurtPlayer = (raw: number) => {
+          if (s.iframes > 0 || !s.alive) return;
+          if (Math.random() < s.stats.dodgeChance) {
+            s.floats.push({ pos: { x: s.player.pos.x, y: s.player.pos.y - 40 }, text: "DODGE", life: 0.6, color: "#5feaff", size: 16, vy: -60, vx: 0 });
+            return;
+          }
+          const dmg = raw * (1 - Math.min(0.9, s.stats.armor));
+          s.stats.hp -= dmg;
+          s.hitFlash = 1;
+          if (s.stats.hp <= 0 && s.alive) {
+            s.alive = false;
+            sfx.death();
+            setScreenShake(30);
+            setTimeout(() => {
+              onClip(s.clipFrames);
+              onEnd(Math.floor(s.time) * 10 + s.kills * 5 + s.bossesKilled * 200, s.coins, Math.floor(s.time), s.kills);
+            }, 800);
+          }
+        };
+
+        // update enemies (behaviors)
         for (const e of s.enemies) {
+          e.flash = Math.max(0, e.flash - dt * 4);
           const dx = s.player.pos.x - e.pos.x;
           const dy = s.player.pos.y - e.pos.y;
           const d = Math.hypot(dx, dy) || 1;
-          e.pos.x += (dx / d) * e.speed * dt;
-          e.pos.y += (dy / d) * e.speed * dt;
-          if (d < 30) {
-            s.stats.hp -= e.dmg * dt * 2;
-            if (s.stats.hp <= 0 && s.alive) {
-              s.alive = false;
-              sfx.death();
-              setTimeout(() => {
-                onClip(s.clipFrames);
-                onEnd(Math.floor(s.time) * 10 + s.kills * 5, s.coins, Math.floor(s.time), s.kills);
-              }, 800);
+          const nx = dx / d, ny = dy / d;
+
+          if (e.behavior === "zigzag") {
+            e.phase += dt * 4;
+            const px = -ny, py = nx; // perpendicular
+            const wob = Math.sin(e.phase) * 1.1;
+            e.pos.x += (nx + px * wob) * e.speed * dt;
+            e.pos.y += (ny + py * wob) * e.speed * dt;
+          } else if (e.behavior === "dasher") {
+            e.dashTimer -= dt;
+            if (e.dashState === "idle") {
+              e.pos.x += nx * e.speed * 0.5 * dt;
+              e.pos.y += ny * e.speed * 0.5 * dt;
+              if (e.dashTimer <= 0) { e.dashState = "wind"; e.dashTimer = 0.4; }
+            } else if (e.dashState === "wind") {
+              if (e.dashTimer <= 0) {
+                e.dashState = "dash"; e.dashTimer = 0.35;
+                e.dashVel = { x: nx * 520, y: ny * 520 };
+              }
+            } else {
+              e.pos.x += e.dashVel.x * dt;
+              e.pos.y += e.dashVel.y * dt;
+              if (e.dashTimer <= 0) { e.dashState = "idle"; e.dashTimer = 1.6 + Math.random(); }
+            }
+          } else if (e.behavior === "shooter") {
+            // keep distance ~280
+            const desired = 280;
+            const dir = d > desired ? 1 : d < desired - 60 ? -1 : 0;
+            e.pos.x += nx * e.speed * dir * dt;
+            e.pos.y += ny * e.speed * dir * dt;
+            e.shootTimer -= dt;
+            if (e.shootTimer <= 0) {
+              e.shootTimer = 2 + Math.random() * 1.5;
+              const speed = 260;
+              s.enemyBullets.push({
+                pos: { ...e.pos }, vel: { x: nx * speed, y: ny * speed },
+                life: 3.5, dmg: e.dmg * 0.7, emoji: "🪄", rot: Math.atan2(ny, nx),
+              });
+            }
+          } else if (e.behavior === "boss") {
+            e.pos.x += nx * e.speed * dt;
+            e.pos.y += ny * e.speed * dt;
+            e.shootTimer -= dt;
+            if (e.shootTimer <= 0) {
+              e.shootTimer = 1.8;
+              // 8-way spread
+              for (let i = 0; i < 8; i++) {
+                const a = (i / 8) * Math.PI * 2 + s.time;
+                s.enemyBullets.push({
+                  pos: { ...e.pos }, vel: { x: Math.cos(a) * 220, y: Math.sin(a) * 220 },
+                  life: 4, dmg: e.dmg * 0.5, emoji: "💀", rot: a,
+                });
+              }
+            }
+          } else {
+            // chase
+            e.pos.x += nx * e.speed * dt;
+            e.pos.y += ny * e.speed * dt;
+          }
+
+          if (d < (e.isBoss ? 60 : 30)) {
+            hurtPlayer(e.dmg * dt * 2);
+          }
+        }
+
+        // orbiters (spinning satellites)
+        if (s.stats.orbiters > 0) {
+          const radius = 90;
+          const orbDmg = s.stats.damage * 0.5;
+          for (let i = 0; i < s.stats.orbiters; i++) {
+            const a = s.time * 2.2 + (i / s.stats.orbiters) * Math.PI * 2;
+            const ox = s.player.pos.x + Math.cos(a) * radius;
+            const oy = s.player.pos.y + Math.sin(a) * radius;
+            for (const e of s.enemies) {
+              if (Math.hypot(ox - e.pos.x, oy - e.pos.y) < e.size / 2 + 18) {
+                e.hp -= orbDmg * dt * 6; // continuous DPS
+                e.flash = 1;
+                if (Math.random() < 0.3) burst({ x: ox, y: oy }, "#5feaff", 2);
+              }
             }
           }
         }
+
+        // enemy bullets
+        for (const b of s.enemyBullets) {
+          b.pos.x += b.vel.x * dt;
+          b.pos.y += b.vel.y * dt;
+          b.life -= dt;
+          if (Math.hypot(b.pos.x - s.player.pos.x, b.pos.y - s.player.pos.y) < 26) {
+            hurtPlayer(b.dmg);
+            b.life = 0;
+          }
+        }
+        s.enemyBullets = s.enemyBullets.filter(b => b.life > 0);
+
 
         // bullets
         for (const b of s.bullets) {
@@ -325,6 +489,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
           for (const e of s.enemies) {
             if (Math.hypot(b.pos.x - e.pos.x, b.pos.y - e.pos.y) < e.size / 2 + 5) {
               e.hp -= b.dmg;
+              e.flash = 1;
               s.floats.push({ pos: { x: e.pos.x, y: e.pos.y - 20 }, text: b.crit ? `${Math.floor(b.dmg)}!` : `${Math.floor(b.dmg)}`, life: 0.6, color: b.crit ? "#ffd35f" : "#fff", size: b.crit ? 22 : 16 });
               burst(b.pos, e.color, 4);
               b.life = 0;
@@ -341,10 +506,11 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         for (const e of s.enemies) {
           if (e.hp <= 0) {
             s.kills++;
-            s.coins += 1 + (e.id === "ohio" ? 5 : 0);
-            burst(e.pos, e.color, 20);
+            s.coins += 1 + (e.id === "ohio" ? 5 : 0) + (e.isBoss ? 50 : 0);
+            if (e.isBoss) { s.bossesKilled++; setScreenShake(25); }
+            burst(e.pos, e.color, e.isBoss ? 60 : 20);
             // brutal emoji splatter
-            const splatCount = 14 + Math.floor(Math.random() * 8);
+            const splatCount = (e.isBoss ? 40 : 14) + Math.floor(Math.random() * 8);
             for (let k = 0; k < splatCount; k++) {
               const a = Math.random() * Math.PI * 2;
               const sp = 120 + Math.random() * 280;
@@ -363,12 +529,12 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
             // big center word
             s.floats.push({
               pos: { x: e.pos.x, y: e.pos.y - 10 },
-              text: SPLAT_WORDS[Math.floor(Math.random() * SPLAT_WORDS.length)],
-              life: 0.9, color: "#ff5fa0", size: 30,
+              text: e.isBoss ? "BOSS COOKED!!" : SPLAT_WORDS[Math.floor(Math.random() * SPLAT_WORDS.length)],
+              life: e.isBoss ? 1.6 : 0.9, color: e.isBoss ? "#ffd35f" : "#ff5fa0", size: e.isBoss ? 44 : 30,
               vx: 0, vy: -60, rot: (Math.random() - 0.5) * 0.6,
             } as any);
             sfx.hit();
-            const dropCount = e.id === "ohio" ? 4 : e.id === "microwave" ? 2 : 1;
+            const dropCount = e.isBoss ? 20 : e.id === "ohio" ? 4 : e.id === "microwave" ? 2 : 1;
             for (let k = 0; k < dropCount; k++) {
               s.orbs.push(makeNugget(e.pos, Math.max(2, Math.ceil(e.xp * 1.8))));
             }
@@ -679,13 +845,66 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         ctx.lineWidth = 7; ctx.strokeStyle = "rgba(0,0,0,0.95)";
         ctx.strokeText(e.emoji, e.pos.x, e.pos.y);
         ctx.fillText(e.emoji, e.pos.x, e.pos.y);
+        // hit flash overlay
+        if (e.flash > 0) {
+          ctx.globalAlpha = e.flash;
+          ctx.fillStyle = "#fff";
+          ctx.fillText(e.emoji, e.pos.x, e.pos.y);
+          ctx.globalAlpha = 1;
+        }
         ctx.restore();
-        const w = 46, pct = e.hp / e.maxHp;
-        ctx.fillStyle = "rgba(0,0,0,0.7)"; ctx.fillRect(e.pos.x - w / 2, e.pos.y - e.size, w, 5);
+        // boss crown
+        if (e.isBoss) {
+          ctx.font = "44px sans-serif";
+          ctx.fillText("👑", e.pos.x, e.pos.y - e.size - 18);
+        }
+        const w = e.isBoss ? 140 : 46, pct = e.hp / e.maxHp;
+        ctx.fillStyle = "rgba(0,0,0,0.7)"; ctx.fillRect(e.pos.x - w / 2, e.pos.y - e.size, w, e.isBoss ? 8 : 5);
         ctx.fillStyle = pct > 0.5 ? "#7d4" : pct > 0.25 ? "#fb6" : "#f44";
-        ctx.fillRect(e.pos.x - w / 2, e.pos.y - e.size, w * pct, 5);
+        ctx.fillRect(e.pos.x - w / 2, e.pos.y - e.size, w * pct, e.isBoss ? 8 : 5);
         ctx.strokeStyle = "rgba(255,255,255,0.4)"; ctx.lineWidth = 1;
-        ctx.strokeRect(e.pos.x - w / 2, e.pos.y - e.size, w, 5);
+        ctx.strokeRect(e.pos.x - w / 2, e.pos.y - e.size, w, e.isBoss ? 8 : 5);
+      }
+
+      // enemy bullets
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      for (const b of s.enemyBullets) {
+        ctx.save();
+        ctx.shadowBlur = 16; ctx.shadowColor = "#ff5fa0";
+        ctx.fillStyle = "rgba(255,95,160,0.4)";
+        ctx.beginPath(); ctx.arc(b.pos.x, b.pos.y, 14, 0, Math.PI * 2); ctx.fill();
+        ctx.translate(b.pos.x, b.pos.y);
+        ctx.rotate(b.rot + s.time * 6);
+        ctx.font = "22px sans-serif";
+        ctx.lineWidth = 4; ctx.strokeStyle = "rgba(0,0,0,0.95)";
+        ctx.strokeText(b.emoji, 0, 0);
+        ctx.fillStyle = "#fff";
+        ctx.fillText(b.emoji, 0, 0);
+        ctx.restore();
+      }
+
+      // orbiters (spinning toilets/halos around player)
+      if (s.stats.orbiters > 0) {
+        const radius = 90;
+        const orbEmoji = "🚽";
+        for (let i = 0; i < s.stats.orbiters; i++) {
+          const a = s.time * 2.2 + (i / s.stats.orbiters) * Math.PI * 2;
+          const ox = s.player.pos.x + Math.cos(a) * radius;
+          const oy = s.player.pos.y + Math.sin(a) * radius;
+          ctx.save();
+          ctx.shadowBlur = 18; ctx.shadowColor = "#5feaff";
+          ctx.fillStyle = "rgba(95,234,255,0.35)";
+          ctx.beginPath(); ctx.arc(ox, oy, 16, 0, Math.PI * 2); ctx.fill();
+          ctx.translate(ox, oy);
+          ctx.rotate(s.time * 8);
+          ctx.font = "30px sans-serif";
+          ctx.lineWidth = 5; ctx.strokeStyle = "rgba(0,0,0,0.95)";
+          ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.strokeText(orbEmoji, 0, 0);
+          ctx.fillStyle = "#fff";
+          ctx.fillText(orbEmoji, 0, 0);
+          ctx.restore();
+        }
       }
 
       // bullets — spinning brainrot emoji projectiles with neon trail
@@ -775,6 +994,15 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
       // ===== END WORLD SPACE =====
       ctx.restore();
+
+      // hit vignette
+      if (s.hitFlash > 0) {
+        const hg = ctx.createRadialGradient(CANVAS_W / 2, CANVAS_H / 2, 200, CANVAS_W / 2, CANVAS_H / 2, 800);
+        hg.addColorStop(0, "rgba(255,0,0,0)");
+        hg.addColorStop(1, `rgba(255,0,40,${0.55 * s.hitFlash})`);
+        ctx.fillStyle = hg;
+        ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      }
 
       // ===== MINIMAP (screen-fixed) =====
       {
