@@ -5,7 +5,7 @@ import { sfx } from "./audio";
 
 interface Vec { x: number; y: number; }
 interface Enemy { id: string; emoji: string; pos: Vec; hp: number; maxHp: number; speed: number; dmg: number; xp: number; color: string; size: number; }
-interface Bullet { pos: Vec; vel: Vec; dmg: number; life: number; crit: boolean; }
+interface Bullet { pos: Vec; vel: Vec; dmg: number; life: number; crit: boolean; emoji: string; rot: number; rotSpeed: number; trail: Vec[]; color: string; }
 interface Orb { pos: Vec; xp: number; emoji: string; born: number; vx: number; vy: number; }
 interface Particle { pos: Vec; vel: Vec; life: number; color: string; size: number; }
 interface FloatText { pos: Vec; text: string; life: number; maxLife?: number; color: string; size: number; vx?: number; vy?: number; rot?: number; }
@@ -268,14 +268,21 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
           if (nearest) {
             const baseAng = Math.atan2(nearest.pos.y - s.player.pos.y, nearest.pos.x - s.player.pos.x);
             const spread = 0.25;
+            const BULLET_EMOJIS = ["🚽","💀","🗿","🤡","👽","🦷","🍑","👁️","🧠","💩"];
+            const BULLET_COLORS = ["#ff5fa0","#5feaff","#b8ff5f","#ffd35f","#c97aff"];
             for (let i = 0; i < s.stats.projectiles; i++) {
               const a = baseAng + (i - (s.stats.projectiles - 1) / 2) * spread;
               const crit = Math.random() < s.stats.critChance;
               s.bullets.push({
                 pos: { ...s.player.pos },
-                vel: { x: Math.cos(a) * 500, y: Math.sin(a) * 500 },
+                vel: { x: Math.cos(a) * 520, y: Math.sin(a) * 520 },
                 dmg: s.stats.damage * (crit ? 2 : 1),
-                life: 1.2, crit,
+                life: 1.4, crit,
+                emoji: crit ? "💥" : BULLET_EMOJIS[Math.floor(Math.random() * BULLET_EMOJIS.length)],
+                rot: a,
+                rotSpeed: (Math.random() < 0.5 ? -1 : 1) * (8 + Math.random() * 10),
+                trail: [],
+                color: crit ? "#ffd35f" : BULLET_COLORS[Math.floor(Math.random() * BULLET_COLORS.length)],
               });
             }
             sfx.shoot();
@@ -304,8 +311,11 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
         // bullets
         for (const b of s.bullets) {
+          b.trail.push({ x: b.pos.x, y: b.pos.y });
+          if (b.trail.length > 6) b.trail.shift();
           b.pos.x += b.vel.x * dt;
           b.pos.y += b.vel.y * dt;
+          b.rot += b.rotSpeed * dt;
           b.life -= dt;
         }
         s.bullets = s.bullets.filter(b => b.life > 0);
@@ -379,9 +389,9 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
           const dx = s.player.pos.x - o.pos.x;
           const dy = s.player.pos.y - o.pos.y;
           const d = Math.hypot(dx, dy) || 1;
-          const magnetRange = Math.min(90, s.stats.pickupRange * 0.45);
+          const magnetRange = Math.max(90, s.stats.pickupRange * 2);
           if (d < magnetRange) {
-            const pull = 260 * (1 - d / magnetRange) + 60;
+            const pull = 320 * (1 - d / magnetRange) + 100;
             o.pos.x += (dx / d) * pull * dt;
             o.pos.y += (dy / d) * pull * dt;
           }
@@ -678,11 +688,33 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         ctx.strokeRect(e.pos.x - w / 2, e.pos.y - e.size, w, 5);
       }
 
-      // bullets
+      // bullets — spinning brainrot emoji projectiles with neon trail
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
       for (const b of s.bullets) {
-        ctx.shadowBlur = 10; ctx.shadowColor = b.crit ? "#ffd35f" : "#ff5fa0";
-        ctx.fillStyle = b.crit ? "#ffd35f" : "#ff5fa0";
-        ctx.beginPath(); ctx.arc(b.pos.x, b.pos.y, b.crit ? 7 : 5, 0, Math.PI * 2); ctx.fill();
+        // trail
+        for (let i = 0; i < b.trail.length; i++) {
+          const t = b.trail[i];
+          const a = (i + 1) / b.trail.length;
+          ctx.fillStyle = b.color;
+          ctx.globalAlpha = a * 0.5;
+          ctx.beginPath(); ctx.arc(t.x, t.y, 3 + a * 4, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        // glow halo
+        ctx.shadowBlur = 18; ctx.shadowColor = b.color;
+        ctx.fillStyle = colorWithAlpha(b.color, 0.35);
+        ctx.beginPath(); ctx.arc(b.pos.x, b.pos.y, b.crit ? 18 : 13, 0, Math.PI * 2); ctx.fill();
+        // spinning emoji
+        ctx.save();
+        ctx.translate(b.pos.x, b.pos.y);
+        ctx.rotate(b.rot);
+        ctx.font = `${b.crit ? 30 : 22}px sans-serif`;
+        ctx.shadowBlur = 14; ctx.shadowColor = b.color;
+        ctx.lineWidth = 4; ctx.strokeStyle = "rgba(0,0,0,0.95)";
+        ctx.strokeText(b.emoji, 0, 0);
+        ctx.fillStyle = "#fff";
+        ctx.fillText(b.emoji, 0, 0);
+        ctx.restore();
       }
       ctx.shadowBlur = 0;
 
@@ -795,8 +827,10 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
   // joystick handlers
   const joyRef = useRef<HTMLDivElement>(null);
+  const [joyPos, setJoyPos] = useState({ x: 0, y: 0 });
   const onJoyStart = (e: React.PointerEvent) => {
     state.current.joystick.active = true;
+    (e.target as Element).setPointerCapture?.(e.pointerId);
     onJoyMove(e);
   };
   const onJoyMove = (e: React.PointerEvent) => {
@@ -813,10 +847,12 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
     const ny = len > max ? (dy / len) : dy / max;
     state.current.joystick.dx = nx;
     state.current.joystick.dy = ny;
+    setJoyPos({ x: nx, y: ny });
   };
   const onJoyEnd = () => {
     state.current.joystick.active = false;
     state.current.joystick.dx = 0; state.current.joystick.dy = 0;
+    setJoyPos({ x: 0, y: 0 });
   };
 
   const xPct = Math.min(100, (hud.xp / hud.xpNeeded) * 100);
@@ -896,8 +932,8 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
           <div
             className="absolute w-12 h-12 rounded-full bg-[var(--neon-pink)] shadow-[0_0_20px_var(--neon-pink)]"
             style={{
-              left: `calc(50% + ${state.current.joystick.dx * 30}px - 24px)`,
-              top: `calc(50% + ${state.current.joystick.dy * 30}px - 24px)`,
+              left: `calc(50% + ${joyPos.x * 30}px - 24px)`,
+              top: `calc(50% + ${joyPos.y * 30}px - 24px)`,
             }}
           />
         </div>
