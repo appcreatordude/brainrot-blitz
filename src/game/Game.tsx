@@ -389,9 +389,9 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
           const dx = s.player.pos.x - o.pos.x;
           const dy = s.player.pos.y - o.pos.y;
           const d = Math.hypot(dx, dy) || 1;
-          const magnetRange = Math.min(90, s.stats.pickupRange * 0.45);
+          const magnetRange = Math.max(90, s.stats.pickupRange * 2);
           if (d < magnetRange) {
-            const pull = 260 * (1 - d / magnetRange) + 60;
+            const pull = 320 * (1 - d / magnetRange) + 100;
             o.pos.x += (dx / d) * pull * dt;
             o.pos.y += (dy / d) * pull * dt;
           }
