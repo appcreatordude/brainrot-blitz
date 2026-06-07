@@ -282,13 +282,41 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         s.camera.x = Math.max(0, Math.min(WORLD_W - CANVAS_W, s.camera.x));
         s.camera.y = Math.max(0, Math.min(WORLD_H - CANVAS_H, s.camera.y));
 
-        // spawn
+        // spawn (gentler early, ramps after 60s)
         s.spawnTimer -= dt;
         if (s.spawnTimer <= 0) {
-          s.spawnTimer = Math.max(0.25, 1.5 - s.chaosLevel * 0.15);
-          const idx = Math.min(ENEMIES.length - 1, Math.floor(Math.random() * (2 + s.chaosLevel * 0.5)));
-          spawnEnemy(ENEMIES[idx]);
+          const t = s.time;
+          // interval: 2.2s at start → 0.35s after ~5 min
+          const interval = Math.max(0.35, 2.2 - t / 180 - s.chaosLevel * 0.08);
+          s.spawnTimer = interval;
+          // available enemy pool grows over time (skip boss=last)
+          const pool = ENEMIES.filter(e => e.behavior !== "boss");
+          const maxIdx = Math.min(pool.length, 2 + Math.floor(t / 30));
+          const pick = pool[Math.floor(Math.random() * maxIdx)];
+          spawnEnemy(pick);
+          // occasional ohio after 2 min
+          if (t > 120 && Math.random() < 0.08) spawnEnemy(pool[pool.length - 1]);
         }
+
+        // boss every 90s
+        s.bossTimer -= dt;
+        if (s.bossTimer <= 0) {
+          s.bossTimer = 90;
+          const boss = ENEMIES.find(e => e.behavior === "boss");
+          if (boss) spawnEnemy(boss);
+        }
+
+        // regen
+        if (s.stats.regen > 0 && s.stats.hp < s.stats.maxHp) {
+          s.regenAcc += s.stats.regen * dt;
+          if (s.regenAcc >= 1) {
+            const heal = Math.floor(s.regenAcc);
+            s.regenAcc -= heal;
+            s.stats.hp = Math.min(s.stats.maxHp, s.stats.hp + heal);
+          }
+        }
+        s.iframes = Math.max(0, s.iframes - dt);
+        s.hitFlash = Math.max(0, s.hitFlash - dt * 3);
 
         // auto attack: find nearest enemy
         s.attackTimer -= dt;
@@ -323,25 +351,127 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
           }
         }
 
-        // update enemies
+        const hurtPlayer = (raw: number) => {
+          if (s.iframes > 0 || !s.alive) return;
+          if (Math.random() < s.stats.dodgeChance) {
+            s.floats.push({ pos: { x: s.player.pos.x, y: s.player.pos.y - 40 }, text: "DODGE", life: 0.6, color: "#5feaff", size: 16, vy: -60, vx: 0 });
+            return;
+          }
+          const dmg = raw * (1 - Math.min(0.9, s.stats.armor));
+          s.stats.hp -= dmg;
+          s.hitFlash = 1;
+          if (s.stats.hp <= 0 && s.alive) {
+            s.alive = false;
+            sfx.death();
+            setScreenShake(30);
+            setTimeout(() => {
+              onClip(s.clipFrames);
+              onEnd(Math.floor(s.time) * 10 + s.kills * 5 + s.bossesKilled * 200, s.coins, Math.floor(s.time), s.kills);
+            }, 800);
+          }
+        };
+
+        // update enemies (behaviors)
         for (const e of s.enemies) {
+          e.flash = Math.max(0, e.flash - dt * 4);
           const dx = s.player.pos.x - e.pos.x;
           const dy = s.player.pos.y - e.pos.y;
           const d = Math.hypot(dx, dy) || 1;
-          e.pos.x += (dx / d) * e.speed * dt;
-          e.pos.y += (dy / d) * e.speed * dt;
-          if (d < 30) {
-            s.stats.hp -= e.dmg * dt * 2;
-            if (s.stats.hp <= 0 && s.alive) {
-              s.alive = false;
-              sfx.death();
-              setTimeout(() => {
-                onClip(s.clipFrames);
-                onEnd(Math.floor(s.time) * 10 + s.kills * 5, s.coins, Math.floor(s.time), s.kills);
-              }, 800);
+          const nx = dx / d, ny = dy / d;
+
+          if (e.behavior === "zigzag") {
+            e.phase += dt * 4;
+            const px = -ny, py = nx; // perpendicular
+            const wob = Math.sin(e.phase) * 1.1;
+            e.pos.x += (nx + px * wob) * e.speed * dt;
+            e.pos.y += (ny + py * wob) * e.speed * dt;
+          } else if (e.behavior === "dasher") {
+            e.dashTimer -= dt;
+            if (e.dashState === "idle") {
+              e.pos.x += nx * e.speed * 0.5 * dt;
+              e.pos.y += ny * e.speed * 0.5 * dt;
+              if (e.dashTimer <= 0) { e.dashState = "wind"; e.dashTimer = 0.4; }
+            } else if (e.dashState === "wind") {
+              if (e.dashTimer <= 0) {
+                e.dashState = "dash"; e.dashTimer = 0.35;
+                e.dashVel = { x: nx * 520, y: ny * 520 };
+              }
+            } else {
+              e.pos.x += e.dashVel.x * dt;
+              e.pos.y += e.dashVel.y * dt;
+              if (e.dashTimer <= 0) { e.dashState = "idle"; e.dashTimer = 1.6 + Math.random(); }
+            }
+          } else if (e.behavior === "shooter") {
+            // keep distance ~280
+            const desired = 280;
+            const dir = d > desired ? 1 : d < desired - 60 ? -1 : 0;
+            e.pos.x += nx * e.speed * dir * dt;
+            e.pos.y += ny * e.speed * dir * dt;
+            e.shootTimer -= dt;
+            if (e.shootTimer <= 0) {
+              e.shootTimer = 2 + Math.random() * 1.5;
+              const speed = 260;
+              s.enemyBullets.push({
+                pos: { ...e.pos }, vel: { x: nx * speed, y: ny * speed },
+                life: 3.5, dmg: e.dmg * 0.7, emoji: "🪄", rot: Math.atan2(ny, nx),
+              });
+            }
+          } else if (e.behavior === "boss") {
+            e.pos.x += nx * e.speed * dt;
+            e.pos.y += ny * e.speed * dt;
+            e.shootTimer -= dt;
+            if (e.shootTimer <= 0) {
+              e.shootTimer = 1.8;
+              // 8-way spread
+              for (let i = 0; i < 8; i++) {
+                const a = (i / 8) * Math.PI * 2 + s.time;
+                s.enemyBullets.push({
+                  pos: { ...e.pos }, vel: { x: Math.cos(a) * 220, y: Math.sin(a) * 220 },
+                  life: 4, dmg: e.dmg * 0.5, emoji: "💀", rot: a,
+                });
+              }
+            }
+          } else {
+            // chase
+            e.pos.x += nx * e.speed * dt;
+            e.pos.y += ny * e.speed * dt;
+          }
+
+          if (d < (e.isBoss ? 60 : 30)) {
+            hurtPlayer(e.dmg * dt * 2);
+          }
+        }
+
+        // orbiters (spinning satellites)
+        if (s.stats.orbiters > 0) {
+          const radius = 90;
+          const orbDmg = s.stats.damage * 0.5;
+          for (let i = 0; i < s.stats.orbiters; i++) {
+            const a = s.time * 2.2 + (i / s.stats.orbiters) * Math.PI * 2;
+            const ox = s.player.pos.x + Math.cos(a) * radius;
+            const oy = s.player.pos.y + Math.sin(a) * radius;
+            for (const e of s.enemies) {
+              if (Math.hypot(ox - e.pos.x, oy - e.pos.y) < e.size / 2 + 18) {
+                e.hp -= orbDmg * dt * 6; // continuous DPS
+                e.flash = 1;
+                if (Math.random() < 0.3) burst({ x: ox, y: oy }, "#5feaff", 2);
+              }
             }
           }
         }
+
+        // enemy bullets
+        for (const b of s.enemyBullets) {
+          b.pos.x += b.vel.x * dt;
+          b.pos.y += b.vel.y * dt;
+          b.life -= dt;
+          if (Math.hypot(b.pos.x - s.player.pos.x, b.pos.y - s.player.pos.y) < 26) {
+            hurtPlayer(b.dmg);
+            b.life = 0;
+          }
+        }
+        s.enemyBullets = s.enemyBullets.filter(b => b.life > 0);
+
 
         // bullets
         for (const b of s.bullets) {
