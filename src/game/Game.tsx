@@ -311,8 +311,11 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
         // bullets
         for (const b of s.bullets) {
+          b.trail.push({ x: b.pos.x, y: b.pos.y });
+          if (b.trail.length > 6) b.trail.shift();
           b.pos.x += b.vel.x * dt;
           b.pos.y += b.vel.y * dt;
+          b.rot += b.rotSpeed * dt;
           b.life -= dt;
         }
         s.bullets = s.bullets.filter(b => b.life > 0);
