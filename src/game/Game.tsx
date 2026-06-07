@@ -5,7 +5,7 @@ import { sfx } from "./audio";
 
 interface Vec { x: number; y: number; }
 interface Enemy { id: string; emoji: string; pos: Vec; hp: number; maxHp: number; speed: number; dmg: number; xp: number; color: string; size: number; }
-interface Bullet { pos: Vec; vel: Vec; dmg: number; life: number; crit: boolean; }
+interface Bullet { pos: Vec; vel: Vec; dmg: number; life: number; crit: boolean; emoji: string; rot: number; rotSpeed: number; trail: Vec[]; color: string; }
 interface Orb { pos: Vec; xp: number; emoji: string; born: number; vx: number; vy: number; }
 interface Particle { pos: Vec; vel: Vec; life: number; color: string; size: number; }
 interface FloatText { pos: Vec; text: string; life: number; maxLife?: number; color: string; size: number; vx?: number; vy?: number; rot?: number; }
