@@ -995,6 +995,15 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       // ===== END WORLD SPACE =====
       ctx.restore();
 
+      // hit vignette
+      if (s.hitFlash > 0) {
+        const hg = ctx.createRadialGradient(CANVAS_W / 2, CANVAS_H / 2, 200, CANVAS_W / 2, CANVAS_H / 2, 800);
+        hg.addColorStop(0, "rgba(255,0,0,0)");
+        hg.addColorStop(1, `rgba(255,0,40,${0.55 * s.hitFlash})`);
+        ctx.fillStyle = hg;
+        ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      }
+
       // ===== MINIMAP (screen-fixed) =====
       {
         const mmW = 140, mmH = 180;
