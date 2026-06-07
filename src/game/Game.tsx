@@ -195,20 +195,38 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       }
     };
 
-    const spawnEnemy = (type: typeof ENEMIES[number]) => {
+    const spawnEnemy = (type: EnemyDef) => {
       const angle = Math.random() * Math.PI * 2;
       const dist = 600;
       const pos = {
         x: s.player.pos.x + Math.cos(angle) * dist,
         y: s.player.pos.y + Math.sin(angle) * dist,
       };
-      const scale = 1 + s.chaosLevel * 0.15;
+      // gentle ramp: ~0% bonus first 2 min, +60% by 5 min, then ohio scaling
+      const t = s.time;
+      const scale = 1 + Math.max(0, (t - 60) / 240) + s.chaosLevel * 0.1;
+      const isBoss = type.behavior === "boss";
       s.enemies.push({
         id: type.id, emoji: type.emoji,
         pos, hp: type.hp * scale, maxHp: type.hp * scale,
         speed: type.speed, dmg: type.dmg, xp: type.xp,
-        color: type.color, size: type.id === "ohio" ? 66 : 48,
+        color: type.color,
+        size: type.size ?? (type.id === "ohio" ? 66 : 48),
+        behavior: type.behavior ?? "chase",
+        phase: Math.random() * Math.PI * 2,
+        shootTimer: 1.5 + Math.random() * 1.5,
+        dashTimer: 2 + Math.random() * 2,
+        dashVel: { x: 0, y: 0 },
+        dashState: "idle",
+        flash: 0,
+        isBoss,
       });
+      if (isBoss) {
+        setChaosBanner("👑 MEGA OHIO LORD HAS ARRIVED 👑");
+        setScreenShake(20);
+        pushChat("BOSS SPAWNED 💀💀💀", "💀SYSTEM💀");
+        setTimeout(() => setChaosBanner(null), 2200);
+      }
     };
 
     const burst = (pos: Vec, color: string, n = 12) => {
