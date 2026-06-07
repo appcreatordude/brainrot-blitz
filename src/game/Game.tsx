@@ -845,13 +845,66 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         ctx.lineWidth = 7; ctx.strokeStyle = "rgba(0,0,0,0.95)";
         ctx.strokeText(e.emoji, e.pos.x, e.pos.y);
         ctx.fillText(e.emoji, e.pos.x, e.pos.y);
+        // hit flash overlay
+        if (e.flash > 0) {
+          ctx.globalAlpha = e.flash;
+          ctx.fillStyle = "#fff";
+          ctx.fillText(e.emoji, e.pos.x, e.pos.y);
+          ctx.globalAlpha = 1;
+        }
         ctx.restore();
-        const w = 46, pct = e.hp / e.maxHp;
-        ctx.fillStyle = "rgba(0,0,0,0.7)"; ctx.fillRect(e.pos.x - w / 2, e.pos.y - e.size, w, 5);
+        // boss crown
+        if (e.isBoss) {
+          ctx.font = "44px sans-serif";
+          ctx.fillText("👑", e.pos.x, e.pos.y - e.size - 18);
+        }
+        const w = e.isBoss ? 140 : 46, pct = e.hp / e.maxHp;
+        ctx.fillStyle = "rgba(0,0,0,0.7)"; ctx.fillRect(e.pos.x - w / 2, e.pos.y - e.size, w, e.isBoss ? 8 : 5);
         ctx.fillStyle = pct > 0.5 ? "#7d4" : pct > 0.25 ? "#fb6" : "#f44";
-        ctx.fillRect(e.pos.x - w / 2, e.pos.y - e.size, w * pct, 5);
+        ctx.fillRect(e.pos.x - w / 2, e.pos.y - e.size, w * pct, e.isBoss ? 8 : 5);
         ctx.strokeStyle = "rgba(255,255,255,0.4)"; ctx.lineWidth = 1;
-        ctx.strokeRect(e.pos.x - w / 2, e.pos.y - e.size, w, 5);
+        ctx.strokeRect(e.pos.x - w / 2, e.pos.y - e.size, w, e.isBoss ? 8 : 5);
+      }
+
+      // enemy bullets
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      for (const b of s.enemyBullets) {
+        ctx.save();
+        ctx.shadowBlur = 16; ctx.shadowColor = "#ff5fa0";
+        ctx.fillStyle = "rgba(255,95,160,0.4)";
+        ctx.beginPath(); ctx.arc(b.pos.x, b.pos.y, 14, 0, Math.PI * 2); ctx.fill();
+        ctx.translate(b.pos.x, b.pos.y);
+        ctx.rotate(b.rot + s.time * 6);
+        ctx.font = "22px sans-serif";
+        ctx.lineWidth = 4; ctx.strokeStyle = "rgba(0,0,0,0.95)";
+        ctx.strokeText(b.emoji, 0, 0);
+        ctx.fillStyle = "#fff";
+        ctx.fillText(b.emoji, 0, 0);
+        ctx.restore();
+      }
+
+      // orbiters (spinning toilets/halos around player)
+      if (s.stats.orbiters > 0) {
+        const radius = 90;
+        const orbEmoji = "🚽";
+        for (let i = 0; i < s.stats.orbiters; i++) {
+          const a = s.time * 2.2 + (i / s.stats.orbiters) * Math.PI * 2;
+          const ox = s.player.pos.x + Math.cos(a) * radius;
+          const oy = s.player.pos.y + Math.sin(a) * radius;
+          ctx.save();
+          ctx.shadowBlur = 18; ctx.shadowColor = "#5feaff";
+          ctx.fillStyle = "rgba(95,234,255,0.35)";
+          ctx.beginPath(); ctx.arc(ox, oy, 16, 0, Math.PI * 2); ctx.fill();
+          ctx.translate(ox, oy);
+          ctx.rotate(s.time * 8);
+          ctx.font = "30px sans-serif";
+          ctx.lineWidth = 5; ctx.strokeStyle = "rgba(0,0,0,0.95)";
+          ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.strokeText(orbEmoji, 0, 0);
+          ctx.fillStyle = "#fff";
+          ctx.fillText(orbEmoji, 0, 0);
+          ctx.restore();
+        }
       }
 
       // bullets — spinning brainrot emoji projectiles with neon trail
