@@ -1,10 +1,20 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { ENEMIES, UPGRADES, CHAT_MESSAGES, CHAT_USERS, CHAOS_EVENTS, RARITY_COLOR } from "./data";
+import { ENEMIES, UPGRADES, CHAT_MESSAGES, CHAT_USERS, CHAOS_EVENTS, RARITY_COLOR, type EnemyDef, type EnemyBehavior } from "./data";
 import { defaultStats, type PlayerStats, type Upgrade, type SaveData } from "./types";
 import { sfx } from "./audio";
 
 interface Vec { x: number; y: number; }
-interface Enemy { id: string; emoji: string; pos: Vec; hp: number; maxHp: number; speed: number; dmg: number; xp: number; color: string; size: number; }
+interface Enemy {
+  id: string; emoji: string; pos: Vec; hp: number; maxHp: number;
+  speed: number; dmg: number; xp: number; color: string; size: number;
+  behavior: EnemyBehavior;
+  phase: number; // for zigzag
+  shootTimer: number; // for shooter
+  dashTimer: number; dashVel: Vec; dashState: "idle" | "wind" | "dash"; // for dasher
+  flash: number; // hit flash 0..1
+  isBoss?: boolean;
+}
+interface EnemyBullet { pos: Vec; vel: Vec; life: number; dmg: number; emoji: string; rot: number; }
 interface Bullet { pos: Vec; vel: Vec; dmg: number; life: number; crit: boolean; emoji: string; rot: number; rotSpeed: number; trail: Vec[]; color: string; }
 interface Orb { pos: Vec; xp: number; emoji: string; born: number; vx: number; vy: number; }
 interface Particle { pos: Vec; vel: Vec; life: number; color: string; size: number; }
@@ -53,6 +63,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
     stats: defaultStats(),
     enemies: [] as Enemy[],
     bullets: [] as Bullet[],
+    enemyBullets: [] as EnemyBullet[],
     orbs: [] as Orb[],
     particles: [] as Particle[],
     floats: [] as FloatText[],
@@ -68,6 +79,11 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
     attackTimer: 0,
     chaosTimer: 0,
     chaosLevel: 0,
+    bossTimer: 90, // first boss at 90s
+    bossesKilled: 0,
+    regenAcc: 0,
+    iframes: 0,
+    hitFlash: 0,
     lastFrame: 0,
     alive: true,
     pausedRef: false,
