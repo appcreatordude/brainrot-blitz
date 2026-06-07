@@ -688,11 +688,33 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         ctx.strokeRect(e.pos.x - w / 2, e.pos.y - e.size, w, 5);
       }
 
-      // bullets
+      // bullets — spinning brainrot emoji projectiles with neon trail
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
       for (const b of s.bullets) {
-        ctx.shadowBlur = 10; ctx.shadowColor = b.crit ? "#ffd35f" : "#ff5fa0";
-        ctx.fillStyle = b.crit ? "#ffd35f" : "#ff5fa0";
-        ctx.beginPath(); ctx.arc(b.pos.x, b.pos.y, b.crit ? 7 : 5, 0, Math.PI * 2); ctx.fill();
+        // trail
+        for (let i = 0; i < b.trail.length; i++) {
+          const t = b.trail[i];
+          const a = (i + 1) / b.trail.length;
+          ctx.fillStyle = b.color;
+          ctx.globalAlpha = a * 0.5;
+          ctx.beginPath(); ctx.arc(t.x, t.y, 3 + a * 4, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        // glow halo
+        ctx.shadowBlur = 18; ctx.shadowColor = b.color;
+        ctx.fillStyle = colorWithAlpha(b.color, 0.35);
+        ctx.beginPath(); ctx.arc(b.pos.x, b.pos.y, b.crit ? 18 : 13, 0, Math.PI * 2); ctx.fill();
+        // spinning emoji
+        ctx.save();
+        ctx.translate(b.pos.x, b.pos.y);
+        ctx.rotate(b.rot);
+        ctx.font = `${b.crit ? 30 : 22}px sans-serif`;
+        ctx.shadowBlur = 14; ctx.shadowColor = b.color;
+        ctx.lineWidth = 4; ctx.strokeStyle = "rgba(0,0,0,0.95)";
+        ctx.strokeText(b.emoji, 0, 0);
+        ctx.fillStyle = "#fff";
+        ctx.fillText(b.emoji, 0, 0);
+        ctx.restore();
       }
       ctx.shadowBlur = 0;
 
