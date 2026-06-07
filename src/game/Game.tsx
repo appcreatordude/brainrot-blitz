@@ -489,6 +489,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
           for (const e of s.enemies) {
             if (Math.hypot(b.pos.x - e.pos.x, b.pos.y - e.pos.y) < e.size / 2 + 5) {
               e.hp -= b.dmg;
+              e.flash = 1;
               s.floats.push({ pos: { x: e.pos.x, y: e.pos.y - 20 }, text: b.crit ? `${Math.floor(b.dmg)}!` : `${Math.floor(b.dmg)}`, life: 0.6, color: b.crit ? "#ffd35f" : "#fff", size: b.crit ? 22 : 16 });
               burst(b.pos, e.color, 4);
               b.life = 0;
@@ -505,10 +506,11 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         for (const e of s.enemies) {
           if (e.hp <= 0) {
             s.kills++;
-            s.coins += 1 + (e.id === "ohio" ? 5 : 0);
-            burst(e.pos, e.color, 20);
+            s.coins += 1 + (e.id === "ohio" ? 5 : 0) + (e.isBoss ? 50 : 0);
+            if (e.isBoss) { s.bossesKilled++; setScreenShake(25); }
+            burst(e.pos, e.color, e.isBoss ? 60 : 20);
             // brutal emoji splatter
-            const splatCount = 14 + Math.floor(Math.random() * 8);
+            const splatCount = (e.isBoss ? 40 : 14) + Math.floor(Math.random() * 8);
             for (let k = 0; k < splatCount; k++) {
               const a = Math.random() * Math.PI * 2;
               const sp = 120 + Math.random() * 280;
@@ -527,12 +529,12 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
             // big center word
             s.floats.push({
               pos: { x: e.pos.x, y: e.pos.y - 10 },
-              text: SPLAT_WORDS[Math.floor(Math.random() * SPLAT_WORDS.length)],
-              life: 0.9, color: "#ff5fa0", size: 30,
+              text: e.isBoss ? "BOSS COOKED!!" : SPLAT_WORDS[Math.floor(Math.random() * SPLAT_WORDS.length)],
+              life: e.isBoss ? 1.6 : 0.9, color: e.isBoss ? "#ffd35f" : "#ff5fa0", size: e.isBoss ? 44 : 30,
               vx: 0, vy: -60, rot: (Math.random() - 0.5) * 0.6,
             } as any);
             sfx.hit();
-            const dropCount = e.id === "ohio" ? 4 : e.id === "microwave" ? 2 : 1;
+            const dropCount = e.isBoss ? 20 : e.id === "ohio" ? 4 : e.id === "microwave" ? 2 : 1;
             for (let k = 0; k < dropCount; k++) {
               s.orbs.push(makeNugget(e.pos, Math.max(2, Math.ceil(e.xp * 1.8))));
             }
