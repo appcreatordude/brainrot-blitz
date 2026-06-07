@@ -932,8 +932,8 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
           <div
             className="absolute w-12 h-12 rounded-full bg-[var(--neon-pink)] shadow-[0_0_20px_var(--neon-pink)]"
             style={{
-              left: `calc(50% + ${state.current.joystick.dx * 30}px - 24px)`,
-              top: `calc(50% + ${state.current.joystick.dy * 30}px - 24px)`,
+              left: `calc(50% + ${joyPos.x * 30}px - 24px)`,
+              top: `calc(50% + ${joyPos.y * 30}px - 24px)`,
             }}
           />
         </div>
