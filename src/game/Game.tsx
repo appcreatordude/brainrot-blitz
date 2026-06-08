@@ -48,6 +48,7 @@ const colorWithAlpha = (color: string, alpha: number) => {
 
 export function Game({ save, onEnd, onClip, skin }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const minimapRef = useRef<HTMLCanvasElement>(null);
   const [paused, setPaused] = useState(false);
   const [levelUpChoices, setLevelUpChoices] = useState<Upgrade[] | null>(null);
   const [hud, setHud] = useState({ hp: 100, maxHp: 100, level: 1, xp: 0, xpNeeded: 5, time: 0, kills: 0, coins: 0 });
