@@ -70,9 +70,10 @@ export function Modal({ save, onChange, onClose, tab }: Props) {
 
   const claimPassTier = (tier: number, xpNeeded: number) => {
     if (save.battlePassXp < xpNeeded) return;
+    if (save.claimedPassTiers?.includes(tier)) return;
     const reward = PASS_TIERS[tier].reward;
     sfx.reward();
-    const next = { ...save };
+    const next = { ...save, claimedPassTiers: [...(save.claimedPassTiers ?? []), tier] };
     if (reward.type === "coins" && reward.amount) next.coins += reward.amount;
     if (reward.type === "gems" && reward.amount) next.gems += reward.amount;
     if (reward.type === "skin" && reward.id && !next.ownedSkins.includes(reward.id)) next.ownedSkins.push(reward.id);
