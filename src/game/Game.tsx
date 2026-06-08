@@ -1005,30 +1005,31 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
       }
 
-      // ===== MINIMAP (screen-fixed) =====
+      // ===== MINIMAP (separate overlay canvas) =====
       {
-        const mmW = 140, mmH = 180;
-        const mmX = CANVAS_W - mmW - 16;
-        const mmY = 16;
-        ctx.save();
-        ctx.fillStyle = "rgba(0,0,0,0.55)";
-        ctx.fillRect(mmX, mmY, mmW, mmH);
-        ctx.strokeStyle = "#ff5fa0"; ctx.lineWidth = 2;
-        ctx.strokeRect(mmX, mmY, mmW, mmH);
-        const sx = mmW / WORLD_W, sy = mmH / WORLD_H;
-        // viewport rect
-        ctx.strokeStyle = "rgba(95,234,255,0.7)"; ctx.lineWidth = 1;
-        ctx.strokeRect(mmX + s.camera.x * sx, mmY + s.camera.y * sy, CANVAS_W * sx, CANVAS_H * sy);
-        // enemies
-        ctx.fillStyle = "#ff4060";
-        for (const e of s.enemies) {
-          ctx.fillRect(mmX + e.pos.x * sx - 1.5, mmY + e.pos.y * sy - 1.5, 3, 3);
+        const mm = minimapRef.current;
+        if (mm) {
+          const mctx = mm.getContext("2d");
+          if (mctx) {
+            const mmW = mm.width, mmH = mm.height;
+            mctx.clearRect(0, 0, mmW, mmH);
+            mctx.fillStyle = "rgba(0,0,0,0.55)";
+            mctx.fillRect(0, 0, mmW, mmH);
+            mctx.strokeStyle = "#ff5fa0"; mctx.lineWidth = 2;
+            mctx.strokeRect(1, 1, mmW - 2, mmH - 2);
+            const sx = mmW / WORLD_W, sy = mmH / WORLD_H;
+            mctx.strokeStyle = "rgba(95,234,255,0.7)"; mctx.lineWidth = 1;
+            mctx.strokeRect(s.camera.x * sx, s.camera.y * sy, CANVAS_W * sx, CANVAS_H * sy);
+            mctx.fillStyle = "#ff4060";
+            for (const e of s.enemies) {
+              mctx.fillRect(e.pos.x * sx - 1.5, e.pos.y * sy - 1.5, 3, 3);
+            }
+            mctx.fillStyle = "#5feaff";
+            mctx.shadowBlur = 8; mctx.shadowColor = "#5feaff";
+            mctx.beginPath(); mctx.arc(s.player.pos.x * sx, s.player.pos.y * sy, 3.5, 0, Math.PI * 2); mctx.fill();
+            mctx.shadowBlur = 0;
+          }
         }
-        // player
-        ctx.fillStyle = "#5feaff";
-        ctx.shadowBlur = 8; ctx.shadowColor = "#5feaff";
-        ctx.beginPath(); ctx.arc(mmX + s.player.pos.x * sx, mmY + s.player.pos.y * sy, 3.5, 0, Math.PI * 2); ctx.fill();
-        ctx.restore();
       }
 
       // capture last few seconds for "clip"
