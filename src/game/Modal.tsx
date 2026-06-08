@@ -166,9 +166,10 @@ export function Modal({ save, onChange, onClose, tab }: Props) {
             </div>
             {PASS_TIERS.map((t, i) => {
               const unlocked = save.battlePassXp >= t.xpNeeded;
+              const claimed = save.claimedPassTiers?.includes(i);
               return (
                 <div key={i} className="flex items-center gap-3 p-2 rounded-lg border-2"
-                  style={{ borderColor: unlocked ? "var(--neon-lime)" : "rgba(255,255,255,0.1)" }}>
+                  style={{ borderColor: claimed ? "rgba(95,234,255,0.4)" : unlocked ? "var(--neon-lime)" : "rgba(255,255,255,0.1)" }}>
                   <div className="text-xs font-black w-8">T{t.level}</div>
                   <div className="text-3xl">{t.reward.emoji}</div>
                   <div className="flex-1 text-xs">
@@ -177,9 +178,9 @@ export function Modal({ save, onChange, onClose, tab }: Props) {
                     </div>
                     <div className="text-white/50">{t.xpNeeded} pass XP</div>
                   </div>
-                  <button disabled={!unlocked} onClick={() => claimPassTier(i, t.xpNeeded)}
+                  <button disabled={!unlocked || claimed} onClick={() => claimPassTier(i, t.xpNeeded)}
                     className="px-3 py-1 rounded text-xs font-black bg-[var(--neon-lime)] text-black disabled:opacity-30">
-                    CLAIM
+                    {claimed ? "✓" : "CLAIM"}
                   </button>
                 </div>
               );
