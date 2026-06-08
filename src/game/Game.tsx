@@ -48,6 +48,7 @@ const colorWithAlpha = (color: string, alpha: number) => {
 
 export function Game({ save, onEnd, onClip, skin }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const minimapRef = useRef<HTMLCanvasElement>(null);
   const [paused, setPaused] = useState(false);
   const [levelUpChoices, setLevelUpChoices] = useState<Upgrade[] | null>(null);
   const [hud, setHud] = useState({ hp: 100, maxHp: 100, level: 1, xp: 0, xpNeeded: 5, time: 0, kills: 0, coins: 0 });
@@ -268,17 +269,17 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         if (s.keys.has("a") || s.keys.has("arrowleft")) mx -= 1;
         if (s.keys.has("d") || s.keys.has("arrowright")) mx += 1;
         if (s.joystick.active) { mx = s.joystick.dx; my = s.joystick.dy; }
-        const len = Math.hypot(mx, my) || 1;
-        mx /= len; my /= len;
+        const len = Math.hypot(mx, my);
+        if (len > 1) { mx /= len; my /= len; }
         if (s.gravityFlip > 0) { mx = -mx; my = -my; }
         s.player.pos.x = Math.max(20, Math.min(WORLD_W - 20, s.player.pos.x + mx * s.stats.speed * dt));
         s.player.pos.y = Math.max(20, Math.min(WORLD_H - 20, s.player.pos.y + my * s.stats.speed * dt));
 
-        // camera follows player (smooth)
+        // camera follows player (snappy)
         const camTargetX = s.player.pos.x - CANVAS_W / 2;
         const camTargetY = s.player.pos.y - CANVAS_H / 2;
-        s.camera.x += (camTargetX - s.camera.x) * Math.min(1, dt * 6);
-        s.camera.y += (camTargetY - s.camera.y) * Math.min(1, dt * 6);
+        s.camera.x += (camTargetX - s.camera.x) * Math.min(1, dt * 12);
+        s.camera.y += (camTargetY - s.camera.y) * Math.min(1, dt * 12);
         s.camera.x = Math.max(0, Math.min(WORLD_W - CANVAS_W, s.camera.x));
         s.camera.y = Math.max(0, Math.min(WORLD_H - CANVAS_H, s.camera.y));
 
@@ -1004,30 +1005,31 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
       }
 
-      // ===== MINIMAP (screen-fixed) =====
+      // ===== MINIMAP (separate overlay canvas) =====
       {
-        const mmW = 140, mmH = 180;
-        const mmX = CANVAS_W - mmW - 16;
-        const mmY = 16;
-        ctx.save();
-        ctx.fillStyle = "rgba(0,0,0,0.55)";
-        ctx.fillRect(mmX, mmY, mmW, mmH);
-        ctx.strokeStyle = "#ff5fa0"; ctx.lineWidth = 2;
-        ctx.strokeRect(mmX, mmY, mmW, mmH);
-        const sx = mmW / WORLD_W, sy = mmH / WORLD_H;
-        // viewport rect
-        ctx.strokeStyle = "rgba(95,234,255,0.7)"; ctx.lineWidth = 1;
-        ctx.strokeRect(mmX + s.camera.x * sx, mmY + s.camera.y * sy, CANVAS_W * sx, CANVAS_H * sy);
-        // enemies
-        ctx.fillStyle = "#ff4060";
-        for (const e of s.enemies) {
-          ctx.fillRect(mmX + e.pos.x * sx - 1.5, mmY + e.pos.y * sy - 1.5, 3, 3);
+        const mm = minimapRef.current;
+        if (mm) {
+          const mctx = mm.getContext("2d");
+          if (mctx) {
+            const mmW = mm.width, mmH = mm.height;
+            mctx.clearRect(0, 0, mmW, mmH);
+            mctx.fillStyle = "rgba(0,0,0,0.55)";
+            mctx.fillRect(0, 0, mmW, mmH);
+            mctx.strokeStyle = "#ff5fa0"; mctx.lineWidth = 2;
+            mctx.strokeRect(1, 1, mmW - 2, mmH - 2);
+            const sx = mmW / WORLD_W, sy = mmH / WORLD_H;
+            mctx.strokeStyle = "rgba(95,234,255,0.7)"; mctx.lineWidth = 1;
+            mctx.strokeRect(s.camera.x * sx, s.camera.y * sy, CANVAS_W * sx, CANVAS_H * sy);
+            mctx.fillStyle = "#ff4060";
+            for (const e of s.enemies) {
+              mctx.fillRect(e.pos.x * sx - 1.5, e.pos.y * sy - 1.5, 3, 3);
+            }
+            mctx.fillStyle = "#5feaff";
+            mctx.shadowBlur = 8; mctx.shadowColor = "#5feaff";
+            mctx.beginPath(); mctx.arc(s.player.pos.x * sx, s.player.pos.y * sy, 3.5, 0, Math.PI * 2); mctx.fill();
+            mctx.shadowBlur = 0;
+          }
         }
-        // player
-        ctx.fillStyle = "#5feaff";
-        ctx.shadowBlur = 8; ctx.shadowColor = "#5feaff";
-        ctx.beginPath(); ctx.arc(mmX + s.player.pos.x * sx, mmY + s.player.pos.y * sy, 3.5, 0, Math.PI * 2); ctx.fill();
-        ctx.restore();
       }
 
       // capture last few seconds for "clip"
@@ -1093,6 +1095,10 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         ref={canvasRef} width={CANVAS_W} height={CANVAS_H}
         className="absolute inset-0 w-full h-full object-cover"
         style={{ imageRendering: "pixelated" }}
+      />
+      <canvas
+        ref={minimapRef} width={112} height={144}
+        className="absolute top-16 right-2 z-20 rounded-md border-2 border-[var(--neon-pink)] shadow-[0_0_12px_var(--neon-pink)] pointer-events-none"
       />
 
       {/* Top HUD */}

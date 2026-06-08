@@ -47,6 +47,7 @@ export interface SaveData {
   unlockedItems: string[];
   leaderboard: LeaderboardEntry[];
   playerName: string;
+  claimedPassTiers: number[];
 }
 
 export const defaultStats = (): PlayerStats => ({
@@ -78,4 +79,5 @@ export const defaultSave = (): SaveData => ({
   unlockedItems: [],
   leaderboard: [],
   playerName: "",
+  claimedPassTiers: [],
 });
