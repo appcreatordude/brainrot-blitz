@@ -1148,22 +1148,33 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
       {/* Top HUD */}
       <div className="absolute top-0 left-0 right-0 p-3 flex flex-col gap-2 pointer-events-none z-20">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex-1 max-w-[200px]">
-            <div className="text-xs neon-text-lime font-black">LVL {hud.level}</div>
-            <div className="h-3 bg-black/60 rounded-full overflow-hidden border border-[var(--neon-cyan)]">
-              <div className="h-full bg-gradient-to-r from-[var(--neon-cyan)] to-[var(--neon-lime)] transition-all" style={{ width: `${xPct}%` }} />
+        {/* XP Bar — big, bright, unmistakable */}
+        <div className="flex items-center gap-2">
+          <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[var(--neon-cyan)] to-[var(--neon-lime)] flex items-center justify-center border-2 border-white/40 shadow-[0_0_12px_var(--neon-cyan)]">
+            <span className="text-lg font-black text-black">XP</span>
+          </div>
+          <div className="flex-1 flex flex-col">
+            <div className="flex items-center justify-between leading-none mb-1">
+              <span className="text-[11px] font-black neon-text-lime">LVL {hud.level}</span>
+              <span className="text-[11px] font-black text-white">{hud.xp} / {hud.xpNeeded} XP</span>
+            </div>
+            <div className="h-5 bg-black/70 rounded-full overflow-hidden border-2 border-[var(--neon-cyan)] shadow-[0_0_10px_var(--neon-cyan)]">
+              <div className="h-full bg-gradient-to-r from-[var(--neon-cyan)] via-[var(--neon-lime)] to-[var(--neon-yellow)] transition-all" style={{ width: `${xPct}%` }} />
             </div>
           </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-2">
           <div className="text-center">
             <div className="text-3xl font-black neon-text-pink animate-bounce-hard">{hud.time}s</div>
             <div className="text-[10px] text-white/70">SURVIVE</div>
           </div>
-          <div className="text-right">
+          <div className="text-right flex flex-col">
             <div className="text-sm font-black neon-text-yellow">💀 {hud.kills}</div>
             <div className="text-sm font-black text-[var(--neon-yellow)]">🪙 {hud.coins}</div>
           </div>
         </div>
+
         <div className="flex items-center gap-2">
           <span className="text-xs font-black text-red-400">HP</span>
           <div className="flex-1 h-4 bg-black/70 rounded-full overflow-hidden border-2 border-red-500/60">
