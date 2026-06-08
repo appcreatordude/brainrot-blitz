@@ -268,17 +268,17 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         if (s.keys.has("a") || s.keys.has("arrowleft")) mx -= 1;
         if (s.keys.has("d") || s.keys.has("arrowright")) mx += 1;
         if (s.joystick.active) { mx = s.joystick.dx; my = s.joystick.dy; }
-        const len = Math.hypot(mx, my) || 1;
-        mx /= len; my /= len;
+        const len = Math.hypot(mx, my);
+        if (len > 1) { mx /= len; my /= len; }
         if (s.gravityFlip > 0) { mx = -mx; my = -my; }
         s.player.pos.x = Math.max(20, Math.min(WORLD_W - 20, s.player.pos.x + mx * s.stats.speed * dt));
         s.player.pos.y = Math.max(20, Math.min(WORLD_H - 20, s.player.pos.y + my * s.stats.speed * dt));
 
-        // camera follows player (smooth)
+        // camera follows player (snappy)
         const camTargetX = s.player.pos.x - CANVAS_W / 2;
         const camTargetY = s.player.pos.y - CANVAS_H / 2;
-        s.camera.x += (camTargetX - s.camera.x) * Math.min(1, dt * 6);
-        s.camera.y += (camTargetY - s.camera.y) * Math.min(1, dt * 6);
+        s.camera.x += (camTargetX - s.camera.x) * Math.min(1, dt * 12);
+        s.camera.y += (camTargetY - s.camera.y) * Math.min(1, dt * 12);
         s.camera.x = Math.max(0, Math.min(WORLD_W - CANVAS_W, s.camera.x));
         s.camera.y = Math.max(0, Math.min(WORLD_H - CANVAS_H, s.camera.y));
 
