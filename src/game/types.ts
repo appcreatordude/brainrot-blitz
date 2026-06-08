@@ -79,4 +79,5 @@ export const defaultSave = (): SaveData => ({
   unlockedItems: [],
   leaderboard: [],
   playerName: "",
+  claimedPassTiers: [],
 });
