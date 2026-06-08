@@ -788,17 +788,62 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       ctx.strokeRect(0, 0, WORLD_W, WORLD_H);
       ctx.shadowBlur = 0;
 
-      // world grid
-      ctx.strokeStyle = "rgba(255,90,200,0.07)";
+      // world grid — bold + dotted intersections so movement feels alive
+      const camX = s.camera.x, camY = s.camera.y;
+      const viewL = Math.max(0, camX - 20), viewR = Math.min(WORLD_W, camX + CANVAS_W + 20);
+      const viewT = Math.max(0, camY - 20), viewB = Math.min(WORLD_H, camY + CANVAS_H + 20);
+      // minor grid
+      ctx.strokeStyle = "rgba(255,90,200,0.10)";
       ctx.lineWidth = 1;
-      const gx0 = Math.floor(s.camera.x / 60) * 60;
-      const gy0 = Math.floor(s.camera.y / 60) * 60;
-      for (let x = gx0; x < s.camera.x + CANVAS_W + 60; x += 60) {
-        ctx.beginPath(); ctx.moveTo(x, Math.max(0, s.camera.y - 10)); ctx.lineTo(x, Math.min(WORLD_H, s.camera.y + CANVAS_H + 10)); ctx.stroke();
+      const gx0 = Math.floor(camX / 60) * 60;
+      const gy0 = Math.floor(camY / 60) * 60;
+      for (let x = gx0; x < camX + CANVAS_W + 60; x += 60) {
+        ctx.beginPath(); ctx.moveTo(x, viewT); ctx.lineTo(x, viewB); ctx.stroke();
       }
-      for (let y = gy0; y < s.camera.y + CANVAS_H + 60; y += 60) {
-        ctx.beginPath(); ctx.moveTo(Math.max(0, s.camera.x - 10), y); ctx.lineTo(Math.min(WORLD_W, s.camera.x + CANVAS_W + 10), y); ctx.stroke();
+      for (let y = gy0; y < camY + CANVAS_H + 60; y += 60) {
+        ctx.beginPath(); ctx.moveTo(viewL, y); ctx.lineTo(viewR, y); ctx.stroke();
       }
+      // major grid (every 240px) — bright neon, strong parallax cues
+      ctx.strokeStyle = "rgba(95,234,255,0.22)";
+      ctx.lineWidth = 2;
+      ctx.shadowBlur = 8; ctx.shadowColor = "#5feaff";
+      const Mx0 = Math.floor(camX / 240) * 240;
+      const My0 = Math.floor(camY / 240) * 240;
+      for (let x = Mx0; x < camX + CANVAS_W + 240; x += 240) {
+        ctx.beginPath(); ctx.moveTo(x, viewT); ctx.lineTo(x, viewB); ctx.stroke();
+      }
+      for (let y = My0; y < camY + CANVAS_H + 240; y += 240) {
+        ctx.beginPath(); ctx.moveTo(viewL, y); ctx.lineTo(viewR, y); ctx.stroke();
+      }
+      ctx.shadowBlur = 0;
+      // pulsing intersection dots — strong sense of position
+      ctx.fillStyle = "rgba(184,255,95,0.55)";
+      for (let x = Mx0; x < camX + CANVAS_W + 240; x += 240) {
+        for (let y = My0; y < camY + CANVAS_H + 240; y += 240) {
+          const pulse = 2.5 + Math.sin(s.time * 3 + x * 0.01 + y * 0.01) * 1.2;
+          ctx.beginPath(); ctx.arc(x, y, pulse, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      // scattered decorative brainrot emojis tiled across the world (faded, deterministic)
+      const TILE = 180;
+      const DECO = ["🚽","💀","🗿","👽","🥐","📺","🧠","👹","🦷","🌀","👺","🪄","🤡","😎"];
+      const tx0 = Math.floor(camX / TILE) * TILE;
+      const ty0 = Math.floor(camY / TILE) * TILE;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      for (let x = tx0; x < camX + CANVAS_W + TILE; x += TILE) {
+        for (let y = ty0; y < camY + CANVAS_H + TILE; y += TILE) {
+          const h = ((x * 374761393) ^ (y * 668265263)) >>> 0;
+          const emoji = DECO[h % DECO.length];
+          const ox = ((h >>> 4) % 80) - 40;
+          const oy = ((h >>> 11) % 80) - 40;
+          const wob = Math.sin(s.time * 1.2 + h * 0.0001) * 4;
+          ctx.globalAlpha = 0.10 + ((h >>> 17) % 8) * 0.012;
+          ctx.font = `${28 + ((h >>> 21) % 18)}px sans-serif`;
+          ctx.fillStyle = "#fff";
+          ctx.fillText(emoji, x + ox, y + oy + wob);
+        }
+      }
+      ctx.globalAlpha = 1;
 
       // nuggets (brainrot xp drops) — bobbing glowing emoji
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
