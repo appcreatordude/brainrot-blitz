@@ -1096,6 +1096,10 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         className="absolute inset-0 w-full h-full object-cover"
         style={{ imageRendering: "pixelated" }}
       />
+      <canvas
+        ref={minimapRef} width={112} height={144}
+        className="absolute top-16 right-2 z-20 rounded-md border-2 border-[var(--neon-pink)] shadow-[0_0_12px_var(--neon-pink)] pointer-events-none"
+      />
 
       {/* Top HUD */}
       <div className="absolute top-0 left-0 right-0 p-3 flex flex-col gap-2 pointer-events-none z-20">
