@@ -1168,12 +1168,21 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
             <span className="text-lg font-black text-black">XP</span>
           </div>
           <div className="flex-1 flex flex-col">
-            <div className="flex items-center justify-between leading-none mb-1">
+            <div className="flex items-center justify-between leading-none mb-1 gap-2">
               <span className="text-[11px] font-black neon-text-lime">LVL {hud.level}</span>
-              <span className="text-[11px] font-black text-white">{hud.xp} / {hud.xpNeeded} XP</span>
+              <div className="flex items-center gap-1">
+                {hud.lastXpAt > -1.2 && hud.lastXp > 0 && (
+                  <span key={`${hud.lastXpAt}-${hud.lastXp}`} className="text-[11px] font-black neon-text-lime animate-pop">+{hud.lastXp} XP</span>
+                )}
+                <span className="text-[11px] font-black text-white">{hud.xp} / {hud.xpNeeded}</span>
+              </div>
             </div>
             <div className="h-5 bg-black/70 rounded-full overflow-hidden border-2 border-[var(--neon-cyan)] shadow-[0_0_10px_var(--neon-cyan)]">
               <div className="h-full bg-gradient-to-r from-[var(--neon-cyan)] via-[var(--neon-lime)] to-[var(--neon-yellow)] transition-all" style={{ width: `${xPct}%` }} />
+            </div>
+            <div className="flex items-center justify-between mt-1 text-[10px] font-black">
+              <span className="px-2 py-0.5 rounded-full bg-[var(--neon-pink)]/20 border border-[var(--neon-pink)] neon-text-pink">WAVE {hud.wave}</span>
+              <span className="px-2 py-0.5 rounded-full bg-[var(--neon-lime)]/15 border border-[var(--neon-lime)] neon-text-lime">+{hud.waveXp} XP this wave</span>
             </div>
           </div>
         </div>
