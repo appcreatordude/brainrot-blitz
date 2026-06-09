@@ -1180,42 +1180,42 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
         {/* XP Bar — RAINBOW NEON, unmistakable */}
         <div className="flex items-center gap-2">
-          <div className="w-10 h-10 rounded-full flex items-center justify-center border-2 border-white/60"
+          <div className="w-11 h-11 rounded-full flex items-center justify-center border-[3px] border-white"
             style={{
               background: "linear-gradient(135deg,#39ff14,#5feaff,#ff2ad4,#fff200,#39ff14)",
-              backgroundSize: "300% 300%",
-              animation: "rainbow 2s linear infinite, pulseGlow 1.2s ease-in-out infinite",
-              boxShadow: "0 0 18px #39ff14, 0 0 36px #5feaff",
+              backgroundSize: "400% 400%",
+              animation: "rainbow 1.5s linear infinite, pulseGlow 0.8s ease-in-out infinite",
+              boxShadow: "0 0 10px #000, 0 0 24px #39ff14, 0 0 48px #5feaff, 0 0 72px #39ff14",
             }}>
-            <span className="text-base font-black text-black" style={{ textShadow: "0 0 4px #fff" }}>XP</span>
+            <span className="text-lg font-black text-white" style={{ textShadow: "0 0 6px #000, 0 0 12px #39ff14, 0 0 24px #39ff14" }}>XP</span>
           </div>
           <div className="flex-1 flex flex-col">
             <div className="flex items-center justify-between leading-none mb-1 gap-2">
-              <span className="text-[12px] font-black animate-rainbow-text">LVL {hud.level}</span>
+              <span className="text-sm font-black" style={{ color: "#39ff14", textShadow: "0 0 6px #000, 0 0 12px #39ff14, 0 0 20px #39ff14" }}>LVL {hud.level}</span>
               <div className="flex items-center gap-1">
                 {hud.lastXpAt > -1.2 && hud.lastXp > 0 && (
-                  <span key={`${hud.lastXpAt}-${hud.lastXp}`} className="text-[12px] font-black animate-pop"
-                    style={{ color: "#39ff14", textShadow: "0 0 8px #39ff14, 0 0 16px #39ff14" }}>+{hud.lastXp} XP</span>
+                  <span key={`${hud.lastXpAt}-${hud.lastXp}`} className="text-sm font-black animate-pop"
+                    style={{ color: "#39ff14", textShadow: "0 0 6px #000, 0 0 12px #39ff14, 0 0 24px #39ff14" }}>+{hud.lastXp} XP</span>
                 )}
-                <span className="text-[12px] font-black" style={{ color: "#39ff14", textShadow: "0 0 6px #39ff14" }}>
+                <span className="text-sm font-black" style={{ color: "#39ff14", textShadow: "0 0 6px #000, 0 0 12px #39ff14, 0 0 20px #39ff14" }}>
                   {hud.xp} / {hud.xpNeeded} XP
                 </span>
               </div>
             </div>
-            <div className="h-6 bg-black/80 rounded-full overflow-hidden border-2"
-              style={{ borderColor: "#39ff14", boxShadow: "0 0 14px #39ff14, inset 0 0 8px rgba(0,0,0,0.6)" }}>
+            <div className="h-7 bg-black rounded-full overflow-hidden border-[3px]"
+              style={{ borderColor: "#39ff14", boxShadow: "0 0 8px #000, 0 0 20px #39ff14, 0 0 40px #39ff14, inset 0 0 10px rgba(0,0,0,0.8)" }}>
               <div className="h-full transition-all"
                 style={{
                   width: `${xPct}%`,
                   background: "linear-gradient(90deg,#39ff14,#5feaff,#ff2ad4,#fff200,#39ff14)",
-                  backgroundSize: "300% 100%",
-                  animation: "rainbow 2s linear infinite",
-                  boxShadow: "0 0 12px #39ff14, inset 0 0 8px rgba(255,255,255,0.4)",
+                  backgroundSize: "400% 100%",
+                  animation: "rainbow 1.5s linear infinite",
+                  boxShadow: "inset 0 0 12px rgba(255,255,255,0.6), 0 0 16px #39ff14",
                 }} />
             </div>
-            <div className="flex items-center justify-between mt-1 text-[10px] font-black">
-              <span className="px-2 py-0.5 rounded-full bg-[var(--neon-pink)]/20 border border-[var(--neon-pink)] neon-text-pink">WAVE {hud.wave}</span>
-              <span className="px-2 py-0.5 rounded-full bg-black/60 border" style={{ borderColor: "#39ff14", color: "#39ff14", textShadow: "0 0 6px #39ff14" }}>+{hud.waveXp} XP wave</span>
+            <div className="flex items-center justify-between mt-1 text-[11px] font-black">
+              <span className="px-2 py-0.5 rounded-full bg-[var(--neon-pink)]/30 border border-[var(--neon-pink)]" style={{ color: "var(--neon-pink)", textShadow: "0 0 6px #000, 0 0 10px var(--neon-pink)" }}>WAVE {hud.wave}</span>
+              <span className="px-2 py-0.5 rounded-full bg-black border-[2px]" style={{ borderColor: "#39ff14", color: "#39ff14", textShadow: "0 0 6px #000, 0 0 12px #39ff14" }}>+{hud.waveXp} XP wave</span>
             </div>
           </div>
         </div>
