@@ -627,6 +627,8 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
             hp: Math.max(0, s.stats.hp), maxHp: s.stats.maxHp,
             level: s.level, xp: s.xp, xpNeeded: s.xpNeeded,
             time: Math.floor(s.time), kills: s.kills, coins: s.coins,
+            wave: s.wave, waveXp: s.waveXp,
+            lastXp: s.lastXpGained, lastXpAt: s.lastXpAt - s.time,
           });
         }
       }
