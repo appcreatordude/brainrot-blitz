@@ -512,7 +512,12 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
           if (e.hp <= 0) {
             s.kills++;
             s.coins += 1 + (e.id === "ohio" ? 5 : 0) + (e.isBoss ? 50 : 0);
-            if (e.isBoss) { s.bossesKilled++; setScreenShake(25); }
+            if (e.isBoss) {
+              s.bossesKilled++; setScreenShake(25);
+              s.floats.push({ pos: { x: e.pos.x, y: e.pos.y - 60 }, text: `WAVE ${s.wave} CLEARED · +${s.waveXp} XP`, life: 2.2, color: "#5feaff", size: 32 });
+              s.wave++;
+              s.waveXp = 0;
+            }
             burst(e.pos, e.color, e.isBoss ? 60 : 20);
             // brutal emoji splatter
             const splatCount = (e.isBoss ? 40 : 14) + Math.floor(Math.random() * 8);
