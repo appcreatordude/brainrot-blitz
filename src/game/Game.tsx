@@ -93,6 +93,10 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
     chatId: 0,
     clipFrames: [] as string[],
     clipTimer: 0,
+    wave: 1,
+    waveXp: 0,
+    lastXpGained: 0,
+    lastXpAt: -10,
   });
 
   const showLevelUp = useCallback(() => {
