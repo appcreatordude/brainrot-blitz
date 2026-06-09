@@ -51,7 +51,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
   const minimapRef = useRef<HTMLCanvasElement>(null);
   const [paused, setPaused] = useState(false);
   const [levelUpChoices, setLevelUpChoices] = useState<Upgrade[] | null>(null);
-  const [hud, setHud] = useState({ hp: 100, maxHp: 100, level: 1, xp: 0, xpNeeded: 5, time: 0, kills: 0, coins: 0 });
+  const [hud, setHud] = useState({ hp: 100, maxHp: 100, level: 1, xp: 0, xpNeeded: 5, time: 0, kills: 0, coins: 0, wave: 1, waveXp: 0, lastXp: 0, lastXpAt: -10 });
   const [chat, setChat] = useState<ChatMsg[]>([]);
   const [chaosBanner, setChaosBanner] = useState<string | null>(null);
   const [screenShake, setScreenShake] = useState(0);
@@ -93,6 +93,10 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
     chatId: 0,
     clipFrames: [] as string[],
     clipTimer: 0,
+    wave: 1,
+    waveXp: 0,
+    lastXpGained: 0,
+    lastXpAt: -10,
   });
 
   const showLevelUp = useCallback(() => {
@@ -508,7 +512,12 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
           if (e.hp <= 0) {
             s.kills++;
             s.coins += 1 + (e.id === "ohio" ? 5 : 0) + (e.isBoss ? 50 : 0);
-            if (e.isBoss) { s.bossesKilled++; setScreenShake(25); }
+            if (e.isBoss) {
+              s.bossesKilled++; setScreenShake(25);
+              s.floats.push({ pos: { x: e.pos.x, y: e.pos.y - 60 }, text: `WAVE ${s.wave} CLEARED · +${s.waveXp} XP`, life: 2.2, color: "#5feaff", size: 32 });
+              s.wave++;
+              s.waveXp = 0;
+            }
             burst(e.pos, e.color, e.isBoss ? 60 : 20);
             // brutal emoji splatter
             const splatCount = (e.isBoss ? 40 : 14) + Math.floor(Math.random() * 8);
@@ -567,12 +576,15 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
           if (Math.hypot(o.pos.x - s.player.pos.x, o.pos.y - s.player.pos.y) < 26) {
             const gained = Math.ceil(o.xp * s.stats.xpGain);
             s.xp += gained;
+            s.waveXp += gained;
+            s.lastXpGained = gained;
+            s.lastXpAt = s.time;
             sfx.xp();
             s.floats.push({
               pos: { x: o.pos.x, y: o.pos.y - 10 },
-              text: `+${gained} ${o.emoji}`,
-              life: 0.7, color: "#b8ff5f", size: 18,
-              vx: 0, vy: -80,
+              text: `+${gained} XP ${o.emoji}`,
+              life: 0.9, color: "#b8ff5f", size: 20,
+              vx: 0, vy: -90,
             });
             if (s.xp >= s.xpNeeded) {
               s.xp -= s.xpNeeded;
@@ -615,6 +627,8 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
             hp: Math.max(0, s.stats.hp), maxHp: s.stats.maxHp,
             level: s.level, xp: s.xp, xpNeeded: s.xpNeeded,
             time: Math.floor(s.time), kills: s.kills, coins: s.coins,
+            wave: s.wave, waveXp: s.waveXp,
+            lastXp: s.lastXpGained, lastXpAt: s.lastXpAt - s.time,
           });
         }
       }
@@ -1154,12 +1168,21 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
             <span className="text-lg font-black text-black">XP</span>
           </div>
           <div className="flex-1 flex flex-col">
-            <div className="flex items-center justify-between leading-none mb-1">
+            <div className="flex items-center justify-between leading-none mb-1 gap-2">
               <span className="text-[11px] font-black neon-text-lime">LVL {hud.level}</span>
-              <span className="text-[11px] font-black text-white">{hud.xp} / {hud.xpNeeded} XP</span>
+              <div className="flex items-center gap-1">
+                {hud.lastXpAt > -1.2 && hud.lastXp > 0 && (
+                  <span key={`${hud.lastXpAt}-${hud.lastXp}`} className="text-[11px] font-black neon-text-lime animate-pop">+{hud.lastXp} XP</span>
+                )}
+                <span className="text-[11px] font-black text-white">{hud.xp} / {hud.xpNeeded}</span>
+              </div>
             </div>
             <div className="h-5 bg-black/70 rounded-full overflow-hidden border-2 border-[var(--neon-cyan)] shadow-[0_0_10px_var(--neon-cyan)]">
               <div className="h-full bg-gradient-to-r from-[var(--neon-cyan)] via-[var(--neon-lime)] to-[var(--neon-yellow)] transition-all" style={{ width: `${xPct}%` }} />
+            </div>
+            <div className="flex items-center justify-between mt-1 text-[10px] font-black">
+              <span className="px-2 py-0.5 rounded-full bg-[var(--neon-pink)]/20 border border-[var(--neon-pink)] neon-text-pink">WAVE {hud.wave}</span>
+              <span className="px-2 py-0.5 rounded-full bg-[var(--neon-lime)]/15 border border-[var(--neon-lime)] neon-text-lime">+{hud.waveXp} XP this wave</span>
             </div>
           </div>
         </div>
