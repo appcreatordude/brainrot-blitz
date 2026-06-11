@@ -48,6 +48,11 @@ export const UPGRADES: Upgrade[] = [
   { id: "dodge1", name: "NPC Dodge", emoji: "💨", desc: "+15% dodge chance.", rarity: "epic", apply: s => { s.dodgeChance += 0.15; } },
   { id: "cursed1", name: "CURSED FANUM TAX", emoji: "💀", desc: "DOUBLE damage but -20% HP. WORTH IT.", rarity: "legendary", apply: s => { s.damage *= 2; s.maxHp *= 0.8; s.hp = Math.min(s.hp, s.maxHp); } },
   { id: "cursed2", name: "RIZZLER MODE", emoji: "👑", desc: "+3 projectiles. Insane.", rarity: "legendary", apply: s => { s.projectiles += 3; } },
+  { id: "regen2", name: "Mega Regen", emoji: "💚", desc: "+2 HP/sec & +20 max HP.", rarity: "epic", apply: s => { s.regen += 2; s.maxHp += 20; s.hp = Math.min(s.maxHp, s.hp + 20); } },
+  { id: "spd2", name: "Zoomies", emoji: "💨", desc: "+25% move & +10% atk speed.", rarity: "epic", apply: s => { s.speed *= 1.25; s.attackSpeed *= 1.1; } },
+  { id: "tank", name: "Sigma Tank", emoji: "🛡️", desc: "+50 max HP & -10% dmg taken.", rarity: "epic", apply: s => { s.maxHp += 50; s.hp += 50; s.armor += 0.1; } },
+  { id: "magnet", name: "Mega Magnet", emoji: "🧲", desc: "+150 pickup range & +15% XP.", rarity: "rare", apply: s => { s.pickupRange += 150; s.xpGain *= 1.15; } },
+  { id: "dmg2", name: "OHIO Damage", emoji: "🔥", desc: "+50% damage. Unhinged.", rarity: "epic", apply: s => { s.damage *= 1.5; } },
 ];
 
 export const CHAT_MESSAGES = [
