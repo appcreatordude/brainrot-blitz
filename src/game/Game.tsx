@@ -1253,7 +1253,8 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       {/* Pause button */}
       <button
         onClick={() => setPaused(p => !p)}
-        className="absolute top-24 right-2 z-30 w-10 h-10 rounded-full bg-black/70 border-2 border-[var(--neon-cyan)] text-white font-black"
+        className="absolute z-30 w-9 h-9 rounded-full bg-black/70 border-2 border-[var(--neon-cyan)] text-white font-black text-sm"
+        style={{ top: 120, right: 8 }}
       >{paused ? "▶" : "II"}</button>
 
       {/* Joystick (mobile) */}
@@ -1264,13 +1265,13 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
           onPointerMove={onJoyMove}
           onPointerUp={onJoyEnd}
           onPointerCancel={onJoyEnd}
-          className="w-32 h-32 rounded-full bg-black/40 border-4 border-[var(--neon-pink)] relative touch-none"
+          className="w-24 h-24 rounded-full bg-black/40 border-4 border-[var(--neon-pink)] relative touch-none"
         >
           <div
-            className="absolute w-12 h-12 rounded-full bg-[var(--neon-pink)] shadow-[0_0_20px_var(--neon-pink)]"
+            className="absolute w-9 h-9 rounded-full bg-[var(--neon-pink)] shadow-[0_0_16px_var(--neon-pink)]"
             style={{
-              left: `calc(50% + ${joyPos.x * 30}px - 24px)`,
-              top: `calc(50% + ${joyPos.y * 30}px - 24px)`,
+              left: `calc(50% + ${joyPos.x * 22}px - 18px)`,
+              top: `calc(50% + ${joyPos.y * 22}px - 18px)`,
             }}
           />
         </div>
