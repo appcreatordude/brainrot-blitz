@@ -23,6 +23,9 @@ export const ENEMIES: EnemyDef[] = [
   { id: "dasher", name: "Rizz Sprinter", emoji: "👟", hp: 26, speed: 60, dmg: 9, xp: 3, color: "#5feaff", behavior: "dasher" },
   { id: "microwave", name: "Skibidi Microwave", emoji: "📺", hp: 55, speed: 35, dmg: 10, xp: 5, color: "#f4d", behavior: "shooter" },
   { id: "wizard", name: "Cursed Wizard NPC", emoji: "🧙", hp: 40, speed: 28, dmg: 7, xp: 4, color: "#7f5fff", behavior: "shooter" },
+  { id: "ghost", name: "Sus Ghost", emoji: "👻", hp: 20, speed: 90, dmg: 6, xp: 3, color: "#dff", behavior: "zigzag" },
+  { id: "spider", name: "Gyatt Spider", emoji: "🕷️", hp: 35, speed: 95, dmg: 8, xp: 4, color: "#a3f", behavior: "dasher" },
+  { id: "ufo", name: "Ohio UFO", emoji: "🛸", hp: 70, speed: 45, dmg: 12, xp: 7, color: "#5fffaa", behavior: "shooter" },
   { id: "ohio", name: "Ohio Beast", emoji: "👹", hp: 90, speed: 50, dmg: 15, xp: 10, color: "#f33", behavior: "chase" },
   { id: "boss", name: "MEGA OHIO LORD", emoji: "🗿", hp: 800, speed: 38, dmg: 20, xp: 50, color: "#ffd35f", behavior: "boss", size: 110 },
 ];
