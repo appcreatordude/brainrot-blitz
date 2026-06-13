@@ -794,17 +794,19 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
       // world grid — bold + dotted intersections so movement feels alive
       const camX = s.camera.x, camY = s.camera.y;
-      const viewL = Math.max(0, camX - 20), viewR = Math.min(WORLD_W, camX + CANVAS_W + 20);
-      const viewT = Math.max(0, camY - 20), viewB = Math.min(WORLD_H, camY + CANVAS_H + 20);
+      const VW = CANVAS_W / CAMERA_ZOOM;
+      const VH = CANVAS_H / CAMERA_ZOOM;
+      const viewL = Math.max(0, camX - 20), viewR = Math.min(WORLD_W, camX + VW + 20);
+      const viewT = Math.max(0, camY - 20), viewB = Math.min(WORLD_H, camY + VH + 20);
       // minor grid
       ctx.strokeStyle = "rgba(255,90,200,0.10)";
       ctx.lineWidth = 1;
       const gx0 = Math.floor(camX / 60) * 60;
       const gy0 = Math.floor(camY / 60) * 60;
-      for (let x = gx0; x < camX + CANVAS_W + 60; x += 60) {
+      for (let x = gx0; x < camX + VW + 60; x += 60) {
         ctx.beginPath(); ctx.moveTo(x, viewT); ctx.lineTo(x, viewB); ctx.stroke();
       }
-      for (let y = gy0; y < camY + CANVAS_H + 60; y += 60) {
+      for (let y = gy0; y < camY + VH + 60; y += 60) {
         ctx.beginPath(); ctx.moveTo(viewL, y); ctx.lineTo(viewR, y); ctx.stroke();
       }
       // major grid (every 240px) — bright neon, strong parallax cues
@@ -813,17 +815,17 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       ctx.shadowBlur = 8; ctx.shadowColor = "#5feaff";
       const Mx0 = Math.floor(camX / 240) * 240;
       const My0 = Math.floor(camY / 240) * 240;
-      for (let x = Mx0; x < camX + CANVAS_W + 240; x += 240) {
+      for (let x = Mx0; x < camX + VW + 240; x += 240) {
         ctx.beginPath(); ctx.moveTo(x, viewT); ctx.lineTo(x, viewB); ctx.stroke();
       }
-      for (let y = My0; y < camY + CANVAS_H + 240; y += 240) {
+      for (let y = My0; y < camY + VH + 240; y += 240) {
         ctx.beginPath(); ctx.moveTo(viewL, y); ctx.lineTo(viewR, y); ctx.stroke();
       }
       ctx.shadowBlur = 0;
       // pulsing intersection dots — strong sense of position
       ctx.fillStyle = "rgba(184,255,95,0.55)";
-      for (let x = Mx0; x < camX + CANVAS_W + 240; x += 240) {
-        for (let y = My0; y < camY + CANVAS_H + 240; y += 240) {
+      for (let x = Mx0; x < camX + VW + 240; x += 240) {
+        for (let y = My0; y < camY + VH + 240; y += 240) {
           const pulse = 2.5 + Math.sin(s.time * 3 + x * 0.01 + y * 0.01) * 1.2;
           ctx.beginPath(); ctx.arc(x, y, pulse, 0, Math.PI * 2); ctx.fill();
         }
