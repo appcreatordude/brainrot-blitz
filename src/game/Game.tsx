@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { ENEMIES, UPGRADES, CHAT_MESSAGES, CHAT_USERS, CHAOS_EVENTS, RARITY_COLOR, type EnemyDef, type EnemyBehavior } from "./data";
+import { ENEMIES, UPGRADES, CHAOS_EVENTS, RARITY_COLOR, type EnemyDef, type EnemyBehavior } from "./data";
 import { defaultStats, type PlayerStats, type Upgrade, type SaveData } from "./types";
 import { sfx } from "./audio";
 
@@ -19,7 +19,6 @@ interface Bullet { pos: Vec; vel: Vec; dmg: number; life: number; crit: boolean;
 interface Orb { pos: Vec; xp: number; emoji: string; born: number; vx: number; vy: number; }
 interface Particle { pos: Vec; vel: Vec; life: number; color: string; size: number; }
 interface FloatText { pos: Vec; text: string; life: number; maxLife?: number; color: string; size: number; vx?: number; vy?: number; rot?: number; }
-interface ChatMsg { id: number; user: string; msg: string; color: string; }
 
 interface Props {
   save: SaveData;
@@ -51,8 +50,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
   const minimapRef = useRef<HTMLCanvasElement>(null);
   const [paused, setPaused] = useState(false);
   const [levelUpChoices, setLevelUpChoices] = useState<Upgrade[] | null>(null);
-  const [hud, setHud] = useState({ hp: 100, maxHp: 100, level: 1, xp: 0, xpNeeded: 5, time: 0, kills: 0, coins: 0, wave: 1, waveXp: 0, lastXp: 0, lastXpAt: -10 });
-  const [chat, setChat] = useState<ChatMsg[]>([]);
+  const [hud, setHud] = useState({ hp: 100, maxHp: 100, level: 1, xp: 0, xpNeeded: 5, time: 0, kills: 0, coins: 0, wave: 1, waveXp: 0, lastXp: 0, lastXpAt: -10, combo: 0, comboTime: 0 });
   const [chaosBanner, setChaosBanner] = useState<string | null>(null);
   const [screenShake, setScreenShake] = useState(0);
   const [rainbowMode, setRainbowMode] = useState(false);
@@ -90,7 +88,8 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
     pausedRef: false,
     rainbow: false,
     gravityFlip: 0,
-    chatId: 0,
+    combo: 0,
+    comboTime: 0,
     clipFrames: [] as string[],
     clipTimer: 0,
     wave: 1,
@@ -119,30 +118,10 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
   const pickUpgrade = (u: Upgrade) => {
     u.apply(state.current.stats);
     setLevelUpChoices(null);
-    pushChat(`leveled up to ${state.current.level}!! ${u.emoji}`);
   };
-
-  const pushChat = useCallback((msg: string, user?: string) => {
-    const id = state.current.chatId++;
-    const u = user || CHAT_USERS[Math.floor(Math.random() * CHAT_USERS.length)];
-    const colors = ["#ff5fa0", "#5feaff", "#b8ff5f", "#ffd35f", "#c97aff"];
-    setChat(prev => {
-      const next = [...prev, { id, user: u, msg, color: colors[Math.floor(Math.random() * colors.length)] }];
-      return next.slice(-7);
-    });
-  }, []);
 
   // sync paused ref
   useEffect(() => { state.current.pausedRef = paused || !!levelUpChoices; }, [paused, levelUpChoices]);
-
-  // chat spam loop
-  useEffect(() => {
-    const i = setInterval(() => {
-      if (state.current.pausedRef || !state.current.alive) return;
-      pushChat(CHAT_MESSAGES[Math.floor(Math.random() * CHAT_MESSAGES.length)]);
-    }, 1200);
-    return () => clearInterval(i);
-  }, [pushChat]);
 
   // keyboard
   useEffect(() => {
@@ -173,7 +152,6 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       setChaosBanner(evt);
       sfx.chaos();
       setScreenShake(15);
-      pushChat(evt, "💀SYSTEM💀");
       setTimeout(() => setChaosBanner(null), 2500);
 
       const roll = Math.random();
@@ -229,7 +207,6 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       if (isBoss) {
         setChaosBanner("👑 MEGA OHIO LORD HAS ARRIVED 👑");
         setScreenShake(20);
-        pushChat("BOSS SPAWNED 💀💀💀", "💀SYSTEM💀");
         setTimeout(() => setChaosBanner(null), 2200);
       }
     };
