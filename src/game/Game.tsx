@@ -1226,7 +1226,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       {/* Kill combo replaces the old chat and rewards aggressive play */}
       {hud.combo > 1 && (
         <div className="absolute left-1/2 -translate-x-1/2 top-[136px] z-20 pointer-events-none animate-pop text-center">
-          <div className="px-4 py-1 rounded-full bg-black/85 border-2 border-[var(--neon-yellow)] shadow-[0_0_18px_var(--neon-yellow)]">
+          <div className="px-4 py-1 rounded-full bg-black/45 border-2 border-[var(--neon-yellow)] shadow-[0_0_18px_var(--neon-yellow)]">
             <div className="text-xl font-black leading-none animate-rainbow-text">🔥 {hud.combo}x COMBO</div>
             <div className="text-[9px] font-black text-[var(--neon-yellow)] mt-1">
               {hud.combo >= 30 ? "3x COINS" : hud.combo >= 15 ? "2x COINS" : hud.combo >= 5 ? "1.5x COINS" : "KEEP COOKING"}
