@@ -836,8 +836,8 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       const tx0 = Math.floor(camX / TILE) * TILE;
       const ty0 = Math.floor(camY / TILE) * TILE;
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      for (let x = tx0; x < camX + CANVAS_W + TILE; x += TILE) {
-        for (let y = ty0; y < camY + CANVAS_H + TILE; y += TILE) {
+      for (let x = tx0; x < camX + VW + TILE; x += TILE) {
+        for (let y = ty0; y < camY + VH + TILE; y += TILE) {
           const h = ((x * 374761393) ^ (y * 668265263)) >>> 0;
           const emoji = DECO[h % DECO.length];
           const ox = ((h >>> 4) % 80) - 40;
