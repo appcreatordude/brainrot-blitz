@@ -780,8 +780,9 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         ctx.restore();
       }
 
-      // ===== WORLD SPACE (camera-translated) =====
+      // ===== WORLD SPACE (camera-translated + zoomed out) =====
       ctx.save();
+      ctx.scale(CAMERA_ZOOM, CAMERA_ZOOM);
       ctx.translate(-s.camera.x, -s.camera.y);
 
       // world bounds glow
