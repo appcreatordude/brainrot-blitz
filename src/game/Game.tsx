@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { ENEMIES, UPGRADES, CHAT_MESSAGES, CHAT_USERS, CHAOS_EVENTS, RARITY_COLOR, type EnemyDef, type EnemyBehavior } from "./data";
+import { ENEMIES, UPGRADES, CHAOS_EVENTS, RARITY_COLOR, type EnemyDef, type EnemyBehavior } from "./data";
 import { defaultStats, type PlayerStats, type Upgrade, type SaveData } from "./types";
 import { sfx } from "./audio";
 
@@ -19,7 +19,6 @@ interface Bullet { pos: Vec; vel: Vec; dmg: number; life: number; crit: boolean;
 interface Orb { pos: Vec; xp: number; emoji: string; born: number; vx: number; vy: number; }
 interface Particle { pos: Vec; vel: Vec; life: number; color: string; size: number; }
 interface FloatText { pos: Vec; text: string; life: number; maxLife?: number; color: string; size: number; vx?: number; vy?: number; rot?: number; }
-interface ChatMsg { id: number; user: string; msg: string; color: string; }
 
 interface Props {
   save: SaveData;
@@ -51,8 +50,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
   const minimapRef = useRef<HTMLCanvasElement>(null);
   const [paused, setPaused] = useState(false);
   const [levelUpChoices, setLevelUpChoices] = useState<Upgrade[] | null>(null);
-  const [hud, setHud] = useState({ hp: 100, maxHp: 100, level: 1, xp: 0, xpNeeded: 5, time: 0, kills: 0, coins: 0, wave: 1, waveXp: 0, lastXp: 0, lastXpAt: -10 });
-  const [chat, setChat] = useState<ChatMsg[]>([]);
+  const [hud, setHud] = useState({ hp: 100, maxHp: 100, level: 1, xp: 0, xpNeeded: 5, time: 0, kills: 0, coins: 0, wave: 1, waveXp: 0, lastXp: 0, lastXpAt: -10, combo: 0, comboTime: 0 });
   const [chaosBanner, setChaosBanner] = useState<string | null>(null);
   const [screenShake, setScreenShake] = useState(0);
   const [rainbowMode, setRainbowMode] = useState(false);
@@ -90,7 +88,8 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
     pausedRef: false,
     rainbow: false,
     gravityFlip: 0,
-    chatId: 0,
+    combo: 0,
+    comboTime: 0,
     clipFrames: [] as string[],
     clipTimer: 0,
     wave: 1,
@@ -119,30 +118,10 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
   const pickUpgrade = (u: Upgrade) => {
     u.apply(state.current.stats);
     setLevelUpChoices(null);
-    pushChat(`leveled up to ${state.current.level}!! ${u.emoji}`);
   };
-
-  const pushChat = useCallback((msg: string, user?: string) => {
-    const id = state.current.chatId++;
-    const u = user || CHAT_USERS[Math.floor(Math.random() * CHAT_USERS.length)];
-    const colors = ["#ff5fa0", "#5feaff", "#b8ff5f", "#ffd35f", "#c97aff"];
-    setChat(prev => {
-      const next = [...prev, { id, user: u, msg, color: colors[Math.floor(Math.random() * colors.length)] }];
-      return next.slice(-7);
-    });
-  }, []);
 
   // sync paused ref
   useEffect(() => { state.current.pausedRef = paused || !!levelUpChoices; }, [paused, levelUpChoices]);
-
-  // chat spam loop
-  useEffect(() => {
-    const i = setInterval(() => {
-      if (state.current.pausedRef || !state.current.alive) return;
-      pushChat(CHAT_MESSAGES[Math.floor(Math.random() * CHAT_MESSAGES.length)]);
-    }, 1200);
-    return () => clearInterval(i);
-  }, [pushChat]);
 
   // keyboard
   useEffect(() => {
@@ -173,7 +152,6 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       setChaosBanner(evt);
       sfx.chaos();
       setScreenShake(15);
-      pushChat(evt, "💀SYSTEM💀");
       setTimeout(() => setChaosBanner(null), 2500);
 
       const roll = Math.random();
@@ -229,7 +207,6 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       if (isBoss) {
         setChaosBanner("👑 MEGA OHIO LORD HAS ARRIVED 👑");
         setScreenShake(20);
-        pushChat("BOSS SPAWNED 💀💀💀", "💀SYSTEM💀");
         setTimeout(() => setChaosBanner(null), 2200);
       }
     };
@@ -364,6 +341,8 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
           }
           const dmg = raw * (1 - Math.min(0.9, s.stats.armor));
           s.stats.hp -= dmg;
+          s.combo = 0;
+          s.comboTime = 0;
           s.hitFlash = 1;
           if (s.stats.hp <= 0 && s.alive) {
             s.alive = false;
@@ -511,7 +490,10 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         for (const e of s.enemies) {
           if (e.hp <= 0) {
             s.kills++;
-            s.coins += 1 + (e.id === "ohio" ? 5 : 0) + (e.isBoss ? 50 : 0);
+            s.combo++;
+            s.comboTime = 4;
+            const comboMultiplier = s.combo >= 30 ? 3 : s.combo >= 15 ? 2 : s.combo >= 5 ? 1.5 : 1;
+            s.coins += Math.ceil((1 + (e.id === "ohio" ? 5 : 0) + (e.isBoss ? 50 : 0)) * comboMultiplier);
             if (e.isBoss) {
               s.bossesKilled++; setScreenShake(25);
               s.floats.push({ pos: { x: e.pos.x, y: e.pos.y - 60 }, text: `WAVE ${s.wave} CLEARED · +${s.waveXp} XP`, life: 2.2, color: "#5feaff", size: 32 });
@@ -621,6 +603,11 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         }
         s.floats = s.floats.filter(f => f.life > 0);
 
+        if (s.comboTime > 0) {
+          s.comboTime = Math.max(0, s.comboTime - dt);
+          if (s.comboTime === 0) s.combo = 0;
+        }
+
         // update HUD ~6 times/sec
         if (Math.floor(s.time * 6) !== Math.floor((s.time - dt) * 6)) {
           setHud({
@@ -629,6 +616,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
             time: Math.floor(s.time), kills: s.kills, coins: s.coins,
             wave: s.wave, waveXp: s.waveXp,
             lastXp: s.lastXpGained, lastXpAt: s.lastXpAt - s.time,
+            combo: s.combo, comboTime: s.comboTime,
           });
         }
       }
@@ -1105,7 +1093,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [onEnd, onClip, pushChat, showLevelUp, skin]);
+  }, [onEnd, onClip, showLevelUp, skin]);
 
   // shake decay
   useEffect(() => {
@@ -1231,15 +1219,20 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         </div>
       </div>
 
-      {/* Chat overlay */}
-      <div className="absolute left-2 bottom-32 md:bottom-40 w-[55%] max-w-[280px] flex flex-col gap-1 pointer-events-none z-20">
-        {chat.map(c => (
-          <div key={c.id} className="text-[11px] md:text-xs animate-slide-chat bg-black/60 backdrop-blur px-2 py-1 rounded">
-            <span className="font-black" style={{ color: c.color }}>{c.user}: </span>
-            <span className="text-white">{c.msg}</span>
+      {/* Kill combo replaces the old chat and rewards aggressive play */}
+      {hud.combo > 1 && (
+        <div className="absolute left-1/2 -translate-x-1/2 top-[136px] z-20 pointer-events-none animate-pop text-center">
+          <div className="px-4 py-1 rounded-full bg-black/85 border-2 border-[var(--neon-yellow)] shadow-[0_0_18px_var(--neon-yellow)]">
+            <div className="text-xl font-black leading-none animate-rainbow-text">🔥 {hud.combo}x COMBO</div>
+            <div className="text-[9px] font-black text-[var(--neon-yellow)] mt-1">
+              {hud.combo >= 30 ? "3x COINS" : hud.combo >= 15 ? "2x COINS" : hud.combo >= 5 ? "1.5x COINS" : "KEEP COOKING"}
+            </div>
+            <div className="h-1 mt-1 rounded-full bg-white/20 overflow-hidden">
+              <div className="h-full bg-[var(--neon-yellow)] transition-all" style={{ width: `${Math.min(100, hud.comboTime * 25)}%` }} />
+            </div>
           </div>
-        ))}
-      </div>
+        </div>
+      )}
 
       {/* Chaos banner */}
       {chaosBanner && (

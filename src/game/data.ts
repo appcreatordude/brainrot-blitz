@@ -55,17 +55,6 @@ export const UPGRADES: Upgrade[] = [
   { id: "dmg2", name: "OHIO Damage", emoji: "🔥", desc: "+50% damage. Unhinged.", rarity: "epic", apply: s => { s.damage *= 1.5; } },
 ];
 
-export const CHAT_MESSAGES = [
-  "skibidi sigma 🚽", "no way bro 💀💀💀", "RATIO + L", "this is so ohio", "bussin fr",
-  "gyatt damn", "rizz overload 🔥", "fanum taxed", "mewing right now", "sheeeesh",
-  "POV: you're cooked", "real ones know", "skill issue tbh", "what the helly",
-  "i'm in tears 😭", "this clip going viral", "TIKTOK INCOMING", "respectfully... mid",
-  "🚽🚽🚽🚽🚽", "CHAT IS THIS REAL", "i'm sigma you're beta", "ohio behavior",
-  "based and rizzpilled", "L + ratio + skibidi", "MOMMY", "what the sigma 💀",
-];
-
-export const CHAT_USERS = ["skibidi420", "ohio_king", "rizzler99", "sigma_male", "gyatt_lover", "fanum_taxer", "brainrot_bot", "tiktok_npc", "mewing_max", "based_chad", "ohioBeast", "💀💀💀"];
-
 export const SKINS = [
   { id: "default", name: "Default Goon", emoji: "🤡", price: 0, rarity: "common" as Rarity },
   { id: "cat", name: "Mewing Cat", emoji: "😺", price: 150, rarity: "common" as Rarity },
