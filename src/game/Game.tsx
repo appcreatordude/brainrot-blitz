@@ -257,13 +257,13 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         s.player.pos.x = Math.max(20, Math.min(WORLD_W - 20, s.player.pos.x + mx * s.stats.speed * dt));
         s.player.pos.y = Math.max(20, Math.min(WORLD_H - 20, s.player.pos.y + my * s.stats.speed * dt));
 
-        // camera follows player (snappy)
-        const camTargetX = s.player.pos.x - CANVAS_W / 2;
-        const camTargetY = s.player.pos.y - CANVAS_H / 2;
+        // camera follows player (snappy) — zoomed out so more world is visible
+        const camTargetX = s.player.pos.x - CANVAS_W / (2 * CAMERA_ZOOM);
+        const camTargetY = s.player.pos.y - CANVAS_H / (2 * CAMERA_ZOOM);
         s.camera.x += (camTargetX - s.camera.x) * Math.min(1, dt * 12);
         s.camera.y += (camTargetY - s.camera.y) * Math.min(1, dt * 12);
-        s.camera.x = Math.max(0, Math.min(WORLD_W - CANVAS_W, s.camera.x));
-        s.camera.y = Math.max(0, Math.min(WORLD_H - CANVAS_H, s.camera.y));
+        s.camera.x = Math.max(0, Math.min(WORLD_W - CANVAS_W / CAMERA_ZOOM, s.camera.x));
+        s.camera.y = Math.max(0, Math.min(WORLD_H - CANVAS_H / CAMERA_ZOOM, s.camera.y));
 
         // spawn (gentler early, ramps after 60s)
         s.spawnTimer -= dt;
