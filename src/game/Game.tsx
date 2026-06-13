@@ -31,6 +31,7 @@ const CANVAS_W = 800;
 const CANVAS_H = 1200;
 const WORLD_W = 2800;
 const WORLD_H = 3600;
+const CAMERA_ZOOM = 0.72;
 
 const colorWithAlpha = (color: string, alpha: number) => {
   if (!color.startsWith("#")) return color;
@@ -256,13 +257,13 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         s.player.pos.x = Math.max(20, Math.min(WORLD_W - 20, s.player.pos.x + mx * s.stats.speed * dt));
         s.player.pos.y = Math.max(20, Math.min(WORLD_H - 20, s.player.pos.y + my * s.stats.speed * dt));
 
-        // camera follows player (snappy)
-        const camTargetX = s.player.pos.x - CANVAS_W / 2;
-        const camTargetY = s.player.pos.y - CANVAS_H / 2;
+        // camera follows player (snappy) — zoomed out so more world is visible
+        const camTargetX = s.player.pos.x - CANVAS_W / (2 * CAMERA_ZOOM);
+        const camTargetY = s.player.pos.y - CANVAS_H / (2 * CAMERA_ZOOM);
         s.camera.x += (camTargetX - s.camera.x) * Math.min(1, dt * 12);
         s.camera.y += (camTargetY - s.camera.y) * Math.min(1, dt * 12);
-        s.camera.x = Math.max(0, Math.min(WORLD_W - CANVAS_W, s.camera.x));
-        s.camera.y = Math.max(0, Math.min(WORLD_H - CANVAS_H, s.camera.y));
+        s.camera.x = Math.max(0, Math.min(WORLD_W - CANVAS_W / CAMERA_ZOOM, s.camera.x));
+        s.camera.y = Math.max(0, Math.min(WORLD_H - CANVAS_H / CAMERA_ZOOM, s.camera.y));
 
         // spawn (gentler early, ramps after 60s)
         s.spawnTimer -= dt;
@@ -779,8 +780,9 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         ctx.restore();
       }
 
-      // ===== WORLD SPACE (camera-translated) =====
+      // ===== WORLD SPACE (camera-translated + zoomed out) =====
       ctx.save();
+      ctx.scale(CAMERA_ZOOM, CAMERA_ZOOM);
       ctx.translate(-s.camera.x, -s.camera.y);
 
       // world bounds glow
@@ -792,17 +794,19 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
       // world grid — bold + dotted intersections so movement feels alive
       const camX = s.camera.x, camY = s.camera.y;
-      const viewL = Math.max(0, camX - 20), viewR = Math.min(WORLD_W, camX + CANVAS_W + 20);
-      const viewT = Math.max(0, camY - 20), viewB = Math.min(WORLD_H, camY + CANVAS_H + 20);
+      const VW = CANVAS_W / CAMERA_ZOOM;
+      const VH = CANVAS_H / CAMERA_ZOOM;
+      const viewL = Math.max(0, camX - 20), viewR = Math.min(WORLD_W, camX + VW + 20);
+      const viewT = Math.max(0, camY - 20), viewB = Math.min(WORLD_H, camY + VH + 20);
       // minor grid
       ctx.strokeStyle = "rgba(255,90,200,0.10)";
       ctx.lineWidth = 1;
       const gx0 = Math.floor(camX / 60) * 60;
       const gy0 = Math.floor(camY / 60) * 60;
-      for (let x = gx0; x < camX + CANVAS_W + 60; x += 60) {
+      for (let x = gx0; x < camX + VW + 60; x += 60) {
         ctx.beginPath(); ctx.moveTo(x, viewT); ctx.lineTo(x, viewB); ctx.stroke();
       }
-      for (let y = gy0; y < camY + CANVAS_H + 60; y += 60) {
+      for (let y = gy0; y < camY + VH + 60; y += 60) {
         ctx.beginPath(); ctx.moveTo(viewL, y); ctx.lineTo(viewR, y); ctx.stroke();
       }
       // major grid (every 240px) — bright neon, strong parallax cues
@@ -811,17 +815,17 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       ctx.shadowBlur = 8; ctx.shadowColor = "#5feaff";
       const Mx0 = Math.floor(camX / 240) * 240;
       const My0 = Math.floor(camY / 240) * 240;
-      for (let x = Mx0; x < camX + CANVAS_W + 240; x += 240) {
+      for (let x = Mx0; x < camX + VW + 240; x += 240) {
         ctx.beginPath(); ctx.moveTo(x, viewT); ctx.lineTo(x, viewB); ctx.stroke();
       }
-      for (let y = My0; y < camY + CANVAS_H + 240; y += 240) {
+      for (let y = My0; y < camY + VH + 240; y += 240) {
         ctx.beginPath(); ctx.moveTo(viewL, y); ctx.lineTo(viewR, y); ctx.stroke();
       }
       ctx.shadowBlur = 0;
       // pulsing intersection dots — strong sense of position
       ctx.fillStyle = "rgba(184,255,95,0.55)";
-      for (let x = Mx0; x < camX + CANVAS_W + 240; x += 240) {
-        for (let y = My0; y < camY + CANVAS_H + 240; y += 240) {
+      for (let x = Mx0; x < camX + VW + 240; x += 240) {
+        for (let y = My0; y < camY + VH + 240; y += 240) {
           const pulse = 2.5 + Math.sin(s.time * 3 + x * 0.01 + y * 0.01) * 1.2;
           ctx.beginPath(); ctx.arc(x, y, pulse, 0, Math.PI * 2); ctx.fill();
         }
@@ -832,8 +836,8 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       const tx0 = Math.floor(camX / TILE) * TILE;
       const ty0 = Math.floor(camY / TILE) * TILE;
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      for (let x = tx0; x < camX + CANVAS_W + TILE; x += TILE) {
-        for (let y = ty0; y < camY + CANVAS_H + TILE; y += TILE) {
+      for (let x = tx0; x < camX + VW + TILE; x += TILE) {
+        for (let y = ty0; y < camY + VH + TILE; y += TILE) {
           const h = ((x * 374761393) ^ (y * 668265263)) >>> 0;
           const emoji = DECO[h % DECO.length];
           const ox = ((h >>> 4) % 80) - 40;
@@ -1222,7 +1226,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       {/* Kill combo replaces the old chat and rewards aggressive play */}
       {hud.combo > 1 && (
         <div className="absolute left-1/2 -translate-x-1/2 top-[136px] z-20 pointer-events-none animate-pop text-center">
-          <div className="px-4 py-1 rounded-full bg-black/85 border-2 border-[var(--neon-yellow)] shadow-[0_0_18px_var(--neon-yellow)]">
+          <div className="px-4 py-1 rounded-full bg-black/45 border-2 border-[var(--neon-yellow)] shadow-[0_0_18px_var(--neon-yellow)]">
             <div className="text-xl font-black leading-none animate-rainbow-text">🔥 {hud.combo}x COMBO</div>
             <div className="text-[9px] font-black text-[var(--neon-yellow)] mt-1">
               {hud.combo >= 30 ? "3x COINS" : hud.combo >= 15 ? "2x COINS" : hud.combo >= 5 ? "1.5x COINS" : "KEEP COOKING"}
