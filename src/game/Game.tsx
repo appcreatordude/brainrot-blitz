@@ -341,6 +341,8 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
           }
           const dmg = raw * (1 - Math.min(0.9, s.stats.armor));
           s.stats.hp -= dmg;
+          s.combo = 0;
+          s.comboTime = 0;
           s.hitFlash = 1;
           if (s.stats.hp <= 0 && s.alive) {
             s.alive = false;
@@ -488,7 +490,10 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         for (const e of s.enemies) {
           if (e.hp <= 0) {
             s.kills++;
-            s.coins += 1 + (e.id === "ohio" ? 5 : 0) + (e.isBoss ? 50 : 0);
+            s.combo++;
+            s.comboTime = 4;
+            const comboMultiplier = s.combo >= 30 ? 3 : s.combo >= 15 ? 2 : s.combo >= 5 ? 1.5 : 1;
+            s.coins += Math.ceil((1 + (e.id === "ohio" ? 5 : 0) + (e.isBoss ? 50 : 0)) * comboMultiplier);
             if (e.isBoss) {
               s.bossesKilled++; setScreenShake(25);
               s.floats.push({ pos: { x: e.pos.x, y: e.pos.y - 60 }, text: `WAVE ${s.wave} CLEARED · +${s.waveXp} XP`, life: 2.2, color: "#5feaff", size: 32 });
@@ -598,6 +603,11 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         }
         s.floats = s.floats.filter(f => f.life > 0);
 
+        if (s.comboTime > 0) {
+          s.comboTime = Math.max(0, s.comboTime - dt);
+          if (s.comboTime === 0) s.combo = 0;
+        }
+
         // update HUD ~6 times/sec
         if (Math.floor(s.time * 6) !== Math.floor((s.time - dt) * 6)) {
           setHud({
@@ -606,6 +616,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
             time: Math.floor(s.time), kills: s.kills, coins: s.coins,
             wave: s.wave, waveXp: s.waveXp,
             lastXp: s.lastXpGained, lastXpAt: s.lastXpAt - s.time,
+            combo: s.combo, comboTime: s.comboTime,
           });
         }
       }
@@ -1082,7 +1093,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [onEnd, onClip, pushChat, showLevelUp, skin]);
+  }, [onEnd, onClip, showLevelUp, skin]);
 
   // shake decay
   useEffect(() => {
@@ -1208,15 +1219,20 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         </div>
       </div>
 
-      {/* Chat overlay */}
-      <div className="absolute left-2 bottom-32 md:bottom-40 w-[55%] max-w-[280px] flex flex-col gap-1 pointer-events-none z-20">
-        {chat.map(c => (
-          <div key={c.id} className="text-[11px] md:text-xs animate-slide-chat bg-black/60 backdrop-blur px-2 py-1 rounded">
-            <span className="font-black" style={{ color: c.color }}>{c.user}: </span>
-            <span className="text-white">{c.msg}</span>
+      {/* Kill combo replaces the old chat and rewards aggressive play */}
+      {hud.combo > 1 && (
+        <div className="absolute left-1/2 -translate-x-1/2 top-[136px] z-20 pointer-events-none animate-pop text-center">
+          <div className="px-4 py-1 rounded-full bg-black/85 border-2 border-[var(--neon-yellow)] shadow-[0_0_18px_var(--neon-yellow)]">
+            <div className="text-xl font-black leading-none animate-rainbow-text">🔥 {hud.combo}x COMBO</div>
+            <div className="text-[9px] font-black text-[var(--neon-yellow)] mt-1">
+              {hud.combo >= 30 ? "3x COINS" : hud.combo >= 15 ? "2x COINS" : hud.combo >= 5 ? "1.5x COINS" : "KEEP COOKING"}
+            </div>
+            <div className="h-1 mt-1 rounded-full bg-white/20 overflow-hidden">
+              <div className="h-full bg-[var(--neon-yellow)] transition-all" style={{ width: `${Math.min(100, hud.comboTime * 25)}%` }} />
+            </div>
           </div>
-        ))}
-      </div>
+        </div>
+      )}
 
       {/* Chaos banner */}
       {chaosBanner && (
