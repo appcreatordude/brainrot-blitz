@@ -149,7 +149,7 @@ function Index() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-between p-4 py-6 overflow-hidden relative">
+    <div className="min-h-screen flex flex-col items-center justify-between p-4 py-4 overflow-hidden relative">
       {/* floating brainrot emojis bg */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         {["🚽", "💀", "🗿", "👹", "🥐", "📺", "👽", "🧠"].map((e, i) => (
@@ -158,20 +158,34 @@ function Index() {
         ))}
       </div>
 
-      <div className="relative z-10 text-center mt-4">
-        <div className="text-xs text-white/60 mb-1">welcome back, gooner</div>
-        <h1 className="text-5xl md:text-6xl font-black leading-none animate-rainbow-text">BRAINROT</h1>
-        <h1 className="text-5xl md:text-6xl font-black leading-none neon-text-cyan -mt-1">BOSSFIGHT</h1>
-        <div className="text-sm neon-text-pink mt-2 animate-wiggle inline-block">💀 survive the skibidi 💀</div>
+      <div className="relative z-10 w-full max-w-sm text-center">
+        <div className="mb-1 flex items-center justify-center gap-2 text-[10px] font-black tracking-[0.25em] text-muted-foreground">
+          <span className="h-px w-8 bg-[var(--neon-cyan)]/60" />
+          SURVIVOR TERMINAL
+          <span className="h-px w-8 bg-[var(--neon-pink)]/60" />
+        </div>
+        <h1 className="text-4xl md:text-6xl font-black leading-[0.85] animate-rainbow-text">BRAINROT</h1>
+        <div className="text-4xl md:text-6xl font-black leading-none neon-text-cyan">BOSSFIGHT</div>
       </div>
 
-      <div className="relative z-10 text-7xl md:text-9xl animate-bounce-hard">{equippedSkin}</div>
+      <div className="relative z-10 flex w-full max-w-sm items-center justify-between rounded-2xl border-2 border-[var(--neon-purple)] bg-card/80 px-4 py-2 shadow-[0_0_30px_var(--neon-purple)]">
+        <div className="text-left">
+          <div className="text-[10px] font-black text-muted-foreground">CURRENT GOON</div>
+          <div className="max-w-40 truncate text-sm font-black neon-text-cyan">{save.playerName}</div>
+          {save.premiumPass && <div className="mt-1 text-[9px] font-black neon-text-yellow">👑 PREMIUM ACTIVE</div>}
+        </div>
+        <div className="text-6xl md:text-8xl animate-bounce-hard">{equippedSkin}</div>
+        <div className="text-right">
+          <div className="text-[10px] text-muted-foreground">BEST RUN</div>
+          <div className="text-xl font-black neon-text-yellow">{save.highScore}</div>
+        </div>
+      </div>
 
       <div className="relative z-10 w-full max-w-sm flex flex-col gap-3">
         <div className="flex justify-center gap-2 text-xs font-black">
           <div className="px-3 py-1.5 rounded-full bg-black/60 border border-[var(--neon-yellow)] neon-text-yellow">🪙 {save.coins}</div>
           <div className="px-3 py-1.5 rounded-full bg-black/60 border border-[var(--neon-cyan)] neon-text-cyan">💎 {save.gems}</div>
-          <div className="px-3 py-1.5 rounded-full bg-black/60 border border-[var(--neon-pink)] neon-text-pink">🏆 {save.highScore}</div>
+          <button onClick={() => setModal("shop")} className="px-3 py-1.5 rounded-full bg-[var(--neon-lime)] text-primary-foreground border border-[var(--neon-lime)] font-black">＋ SHOP</button>
         </div>
 
         <button onClick={startGame} className="chaos-btn py-5 text-2xl animate-pulse-glow active:[&]:chaos-btn-active">
@@ -184,18 +198,20 @@ function Index() {
             { tab: "lootbox" as const, label: "Loot Box", emoji: "📦" },
             { tab: "battlepass" as const, label: "Pass", emoji: "🏅" },
             { tab: "skins" as const, label: "Skins", emoji: "🎭" },
-            { tab: "shop" as const, label: "Shop", emoji: "💰" },
+            { tab: "shop" as const, label: save.premiumPass ? "Premium" : "Shop", emoji: save.premiumPass ? "👑" : "💰" },
             { tab: "leaderboard" as const, label: "Leaders", emoji: "🏆" },
           ].map((b, i) => (
             <button key={i} onClick={() => b.tab && setModal(b.tab)}
-              className="p-2 rounded-xl bg-card border-2 border-[var(--neon-purple)] hover:scale-105 active:scale-95 transition-transform">
+              className="p-2 rounded-xl bg-card/90 border-2 border-[var(--neon-purple)] hover:border-[var(--neon-cyan)] hover:scale-105 active:scale-95 transition-all shadow-[0_4px_0_var(--neon-purple)]">
               <div className="text-2xl">{b.emoji}</div>
               <div className="text-[10px] font-black uppercase">{b.label}</div>
             </button>
           ))}
         </div>
 
-        <div className="text-center text-[10px] text-white/40">runs: {save.totalRuns} · WASD or joystick · auto-attacks · good luck 💀</div>
+        <div className="flex items-center justify-between text-[9px] text-muted-foreground">
+          <span>RUNS {save.totalRuns}</span><span>WASD / JOYSTICK · AUTO ATTACK</span><span>v1.0</span>
+        </div>
       </div>
 
       {modal && <Modal save={save} onChange={setSave} onClose={() => setModal(null)} tab={modal} />}
