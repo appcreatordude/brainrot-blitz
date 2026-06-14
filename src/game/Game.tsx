@@ -137,6 +137,11 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
   useEffect(() => {
     const s = state.current;
     let raf = 0;
+    let lastMinimapDraw = 0;
+    const clipCanvas = document.createElement("canvas");
+    clipCanvas.width = 240;
+    clipCanvas.height = 360;
+    const clipCtx = clipCanvas.getContext("2d");
 
     const NUGGET_EMOJIS = ["🧠","🚽","🗿","💩","👁️","🍑","🤡","👽","🦷","🫠"];
     const makeNugget = (pos: Vec, xp: number): Orb => ({
@@ -307,7 +312,9 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
           s.attackTimer = 1 / s.stats.attackSpeed;
           let nearest: Enemy | null = null; let nd = Infinity;
           for (const e of s.enemies) {
-            const d = Math.hypot(e.pos.x - s.player.pos.x, e.pos.y - s.player.pos.y);
+            const dx = e.pos.x - s.player.pos.x;
+            const dy = e.pos.y - s.player.pos.y;
+            const d = dx * dx + dy * dy;
             if (d < nd) { nd = d; nearest = e; }
           }
           if (nearest) {
@@ -471,8 +478,12 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
         // collision bullet-enemy
         for (const b of s.bullets) {
+          if (b.life <= 0) continue;
           for (const e of s.enemies) {
-            if (Math.hypot(b.pos.x - e.pos.x, b.pos.y - e.pos.y) < e.size / 2 + 5) {
+            const dx = b.pos.x - e.pos.x;
+            const dy = b.pos.y - e.pos.y;
+            const hitRadius = e.size / 2 + 5;
+            if (dx * dx + dy * dy < hitRadius * hitRadius) {
               e.hp -= b.dmg;
               e.flash = 1;
               s.floats.push({ pos: { x: e.pos.x, y: e.pos.y - 20 }, text: b.crit ? `${Math.floor(b.dmg)}!` : `${Math.floor(b.dmg)}`, life: 0.6, color: b.crit ? "#ffd35f" : "#fff", size: b.crit ? 22 : 16 });
@@ -851,21 +862,25 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       }
       ctx.globalAlpha = 1;
 
-      // nuggets (brainrot xp drops) — bobbing glowing emoji
+      // XP orbs — solid, unmistakable neon pickups
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
       for (const o of s.orbs) {
+        if (o.pos.x < viewL - 40 || o.pos.x > viewR + 40 || o.pos.y < viewT - 40 || o.pos.y > viewB + 40) continue;
         const age = s.time - o.born;
         const bob = Math.sin((s.time + o.born) * 6) * 3;
         const pulse = 1 + Math.sin(s.time * 8 + o.born * 9) * 0.12;
-        const size = 26 * pulse;
+        const radius = 17 * pulse;
         ctx.save();
-        ctx.shadowBlur = 22;
-        ctx.shadowColor = "#b8ff5f";
-        ctx.fillStyle = `rgba(184,255,95,${0.18 + Math.sin(s.time * 6) * 0.08})`;
-        ctx.beginPath(); ctx.arc(o.pos.x, o.pos.y + bob, 18, 0, Math.PI * 2); ctx.fill();
-        ctx.font = `${size}px sans-serif`;
-        ctx.shadowBlur = 14; ctx.shadowColor = "#5feaff";
-        ctx.fillText(o.emoji, o.pos.x, o.pos.y + bob);
+        ctx.shadowBlur = 26; ctx.shadowColor = "#7cff00";
+        ctx.fillStyle = "#baff00";
+        ctx.beginPath(); ctx.arc(o.pos.x, o.pos.y + bob, radius, 0, Math.PI * 2); ctx.fill();
+        ctx.shadowBlur = 8;
+        ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = "#102000";
+        ctx.font = "900 11px sans-serif";
+        ctx.fillText("XP", o.pos.x, o.pos.y + bob + 0.5);
         ctx.restore();
         if (age < 0.25) {
           ctx.globalAlpha = 1 - age / 0.25;
@@ -878,6 +893,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
       // enemies — beefy glow + outlined emoji for visibility
       for (const e of s.enemies) {
+        if (e.pos.x < viewL - e.size * 2 || e.pos.x > viewR + e.size * 2 || e.pos.y < viewT - e.size * 2 || e.pos.y > viewB + e.size * 2) continue;
         const auraR = e.size * 1.45;
         const aGrad = ctx.createRadialGradient(e.pos.x, e.pos.y, 4, e.pos.x, e.pos.y, auraR);
         aGrad.addColorStop(0, colorWithAlpha(e.color, 0.9));
@@ -921,6 +937,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       // enemy bullets
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
       for (const b of s.enemyBullets) {
+        if (b.pos.x < viewL - 30 || b.pos.x > viewR + 30 || b.pos.y < viewT - 30 || b.pos.y > viewB + 30) continue;
         ctx.save();
         ctx.shadowBlur = 16; ctx.shadowColor = "#ff5fa0";
         ctx.fillStyle = "rgba(255,95,160,0.4)";
@@ -962,6 +979,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       // bullets — spinning brainrot emoji projectiles with neon trail
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
       for (const b of s.bullets) {
+        if (b.pos.x < viewL - 60 || b.pos.x > viewR + 60 || b.pos.y < viewT - 60 || b.pos.y > viewB + 60) continue;
         // trail
         for (let i = 0; i < b.trail.length; i++) {
           const t = b.trail[i];
@@ -1018,6 +1036,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
       // particles
       for (const p of s.particles) {
+        if (p.pos.x < viewL || p.pos.x > viewR || p.pos.y < viewT || p.pos.y > viewB) continue;
         ctx.globalAlpha = Math.max(0, p.life / 0.6);
         ctx.fillStyle = p.color;
         ctx.fillRect(p.pos.x - p.size / 2, p.pos.y - p.size / 2, p.size, p.size);
@@ -1026,6 +1045,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
       // floats
       for (const f of s.floats) {
+        if (f.pos.x < viewL - 100 || f.pos.x > viewR + 100 || f.pos.y < viewT - 100 || f.pos.y > viewB + 100) continue;
         ctx.globalAlpha = Math.max(0, Math.min(1, f.life / 0.6));
         ctx.font = `bold ${f.size}px Impact, sans-serif`;
         ctx.fillStyle = f.color;
@@ -1057,7 +1077,8 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       }
 
       // ===== MINIMAP (separate overlay canvas) =====
-      {
+      if (s.time - lastMinimapDraw >= 0.1) {
+        lastMinimapDraw = s.time;
         const mm = minimapRef.current;
         if (mm) {
           const mctx = mm.getContext("2d");
@@ -1085,12 +1106,13 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
       // capture last few seconds for "clip"
       s.clipTimer += dt;
-      if (s.clipTimer > 0.5) {
+      if (s.clipTimer > 0.75 && clipCtx) {
         s.clipTimer = 0;
         try {
-          const data = canvas.toDataURL("image/jpeg", 0.4);
+          clipCtx.drawImage(canvas, 0, 0, clipCanvas.width, clipCanvas.height);
+          const data = clipCanvas.toDataURL("image/jpeg", 0.45);
           s.clipFrames.push(data);
-          if (s.clipFrames.length > 16) s.clipFrames.shift();
+          if (s.clipFrames.length > 8) s.clipFrames.shift();
         } catch {}
       }
     };
