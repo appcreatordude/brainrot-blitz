@@ -558,9 +558,13 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
               s.wave++;
               s.waveXp = 0;
             }
-            burst(e.pos, e.color, e.isBoss ? 60 : 20);
-            // brutal emoji splatter
-            const splatCount = (e.isBoss ? 40 : 14) + Math.floor(Math.random() * 8);
+            burst(e.pos, e.color, e.isBoss ? 36 : 14);
+            // brutal emoji splatter — scaled by perf + capped by float budget
+            const baseSplat = (e.isBoss ? 22 : 8) + Math.floor(Math.random() * 4);
+            const splatCount = Math.min(
+              Math.max(2, Math.floor(baseSplat * s.perfScale)),
+              Math.max(0, MAX_FLOATS - s.floats.length - 2)
+            );
             for (let k = 0; k < splatCount; k++) {
               const a = Math.random() * Math.PI * 2;
               const sp = 120 + Math.random() * 280;
@@ -577,7 +581,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
               } as any);
             }
             // big center word
-            s.floats.push({
+            if (s.floats.length < MAX_FLOATS) s.floats.push({
               pos: { x: e.pos.x, y: e.pos.y - 10 },
               text: e.isBoss ? "BOSS COOKED!!" : SPLAT_WORDS[Math.floor(Math.random() * SPLAT_WORDS.length)],
               life: e.isBoss ? 1.6 : 0.9, color: e.isBoss ? "#ffd35f" : "#ff5fa0", size: e.isBoss ? 44 : 30,
@@ -588,9 +592,23 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
             for (let k = 0; k < dropCount; k++) {
               s.orbs.push(makeNugget(e.pos, Math.max(2, Math.ceil(e.xp * 1.8))));
             }
-          } else stillAlive.push(e);
+          } else {
+            // Auto-cleanup: despawn non-boss enemies that drifted far from player
+            if (!e.isBoss) {
+              const ddx = e.pos.x - s.player.pos.x;
+              const ddy = e.pos.y - s.player.pos.y;
+              if (ddx * ddx + ddy * ddy > DESPAWN_DIST2) continue;
+            }
+            stillAlive.push(e);
+          }
         }
         s.enemies = stillAlive;
+
+        // Hard caps — drop oldest if anything got over budget
+        if (s.bullets.length > MAX_BULLETS) s.bullets.splice(0, s.bullets.length - MAX_BULLETS);
+        if (s.enemyBullets.length > MAX_ENEMY_BULLETS) s.enemyBullets.splice(0, s.enemyBullets.length - MAX_ENEMY_BULLETS);
+        if (s.particles.length > MAX_PARTICLES) s.particles.splice(0, s.particles.length - MAX_PARTICLES);
+        if (s.floats.length > MAX_FLOATS) s.floats.splice(0, s.floats.length - MAX_FLOATS);
 
         // nuggets: physics toss + gentle magnet only when close
         for (const o of s.orbs) {
