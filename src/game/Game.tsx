@@ -454,14 +454,17 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
             e.pos.y += ny * e.speed * dt;
             e.shootTimer -= dt;
             if (e.shootTimer <= 0) {
-              e.shootTimer = 1.8;
-              // 8-way spread
-              for (let i = 0; i < 8; i++) {
-                const a = (i / 8) * Math.PI * 2 + s.time;
-                s.enemyBullets.push({
-                  pos: { ...e.pos }, vel: { x: Math.cos(a) * 220, y: Math.sin(a) * 220 },
-                  life: 4, dmg: e.dmg * 0.5, emoji: "💀", rot: a,
-                });
+              e.shootTimer = s.perfScale < 0.8 ? 2.8 : 2.2;
+              // 6-way spread (was 8) — capped, controlled cadence
+              const nBullets = s.perfScale < 0.7 ? 4 : 6;
+              if (s.enemyBullets.length + nBullets <= MAX_ENEMY_BULLETS) {
+                for (let i = 0; i < nBullets; i++) {
+                  const a = (i / nBullets) * Math.PI * 2 + s.time;
+                  s.enemyBullets.push({
+                    pos: { ...e.pos }, vel: { x: Math.cos(a) * 220, y: Math.sin(a) * 220 },
+                    life: 3.5, dmg: e.dmg * 0.5, emoji: "💀", rot: a,
+                  });
+                }
               }
             }
           } else {
