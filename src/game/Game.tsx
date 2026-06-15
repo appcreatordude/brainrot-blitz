@@ -197,16 +197,26 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
     };
 
     const spawnEnemy = (type: EnemyDef) => {
+      const isBoss = type.behavior === "boss";
+      // ENEMY CAP — recycle oldest non-boss when full
+      if (s.enemies.length >= MAX_ENEMIES) {
+        if (isBoss) {
+          // make room for boss by killing the oldest non-boss
+          const idx = s.enemies.findIndex(e => !e.isBoss);
+          if (idx >= 0) s.enemies.splice(idx, 1);
+          else return; // already capped with bosses
+        } else {
+          return; // skip spawning trash mobs over cap
+        }
+      }
       const angle = Math.random() * Math.PI * 2;
       const dist = 600;
       const pos = {
         x: s.player.pos.x + Math.cos(angle) * dist,
         y: s.player.pos.y + Math.sin(angle) * dist,
       };
-      // gentle ramp: ~0% bonus first 2 min, +60% by 5 min, then ohio scaling
       const t = s.time;
       const scale = 1 + Math.max(0, (t - 60) / 240) + s.chaosLevel * 0.1;
-      const isBoss = type.behavior === "boss";
       s.enemies.push({
         id: type.id, emoji: type.emoji,
         pos, hp: type.hp * scale, maxHp: type.hp * scale,
@@ -230,7 +240,11 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
     };
 
     const burst = (pos: Vec, color: string, n = 12) => {
-      for (let i = 0; i < n; i++) {
+      // BOSS_MODE + perf scaling
+      const scaled = Math.max(1, Math.floor(n * s.perfScale * (s.bossActive ? 0.4 : 1)));
+      const budget = Math.max(0, MAX_PARTICLES - s.particles.length);
+      const count = Math.min(scaled, budget);
+      for (let i = 0; i < count; i++) {
         const a = Math.random() * Math.PI * 2;
         const sp = 80 + Math.random() * 150;
         s.particles.push({
