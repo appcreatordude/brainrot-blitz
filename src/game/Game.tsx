@@ -444,10 +444,12 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
             if (e.shootTimer <= 0) {
               e.shootTimer = 2 + Math.random() * 1.5;
               const speed = 260;
-              s.enemyBullets.push({
-                pos: { ...e.pos }, vel: { x: nx * speed, y: ny * speed },
-                life: 3.5, dmg: e.dmg * 0.7, emoji: "🪄", rot: Math.atan2(ny, nx),
-              });
+              if (s.enemyBullets.length < MAX_ENEMY_BULLETS) {
+                s.enemyBullets.push({
+                  pos: { ...e.pos }, vel: { x: nx * speed, y: ny * speed },
+                  life: 3.5, dmg: e.dmg * 0.7, emoji: "🪄", rot: Math.atan2(ny, nx),
+                });
+              }
             }
           } else if (e.behavior === "boss") {
             e.pos.x += nx * e.speed * dt;
