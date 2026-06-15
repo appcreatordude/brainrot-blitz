@@ -260,6 +260,14 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       const dt = Math.min(0.05, (now - s.lastFrame) / 1000);
       s.lastFrame = now;
 
+      // FPS tracking + adaptive perf scale
+      if (dt > 0) {
+        const fps = 1 / dt;
+        s.fpsAvg = s.fpsAvg * 0.9 + fps * 0.1;
+        const target = s.fpsAvg < 40 ? 0.45 : s.fpsAvg < 50 ? 0.7 : 1;
+        s.perfScale += (target - s.perfScale) * Math.min(1, dt * 1.5);
+      }
+
       const canvas = canvasRef.current;
       if (!canvas) return;
       const ctx = canvas.getContext("2d");
@@ -267,11 +275,15 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
       if (!s.pausedRef && s.alive) {
         s.time += dt;
+        // BOSS_MODE flag — true while any boss is alive
+        s.bossActive = false;
+        for (const e of s.enemies) { if (e.isBoss) { s.bossActive = true; break; } }
+
         s.chaosTimer += dt;
         if (s.chaosTimer >= 20) {
           s.chaosTimer = 0;
           s.chaosLevel++;
-          triggerChaos();
+          if (!s.bossActive) triggerChaos(); // skip chaos during boss
         }
         s.gravityFlip = Math.max(0, s.gravityFlip - dt);
 
@@ -296,28 +308,31 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         s.camera.x = Math.max(0, Math.min(WORLD_W - CANVAS_W / CAMERA_ZOOM, s.camera.x));
         s.camera.y = Math.max(0, Math.min(WORLD_H - CANVAS_H / CAMERA_ZOOM, s.camera.y));
 
-        // spawn (gentler early, ramps after 60s)
+        // spawn (gentler early, ramps after 60s) — throttled in BOSS_MODE + by perf
         s.spawnTimer -= dt;
         if (s.spawnTimer <= 0) {
           const t = s.time;
-          // interval: 2.2s at start → 0.35s after ~5 min
-          const interval = Math.max(0.35, 2.2 - t / 180 - s.chaosLevel * 0.08);
+          let interval = Math.max(0.35, 2.2 - t / 180 - s.chaosLevel * 0.08);
+          if (s.bossActive) interval *= 3.5;          // ~25-30% spawn rate during boss
+          if (s.perfScale < 0.8) interval *= 1.6;     // back off when FPS sags
           s.spawnTimer = interval;
-          // available enemy pool grows over time (skip boss=last)
-          const pool = ENEMIES.filter(e => e.behavior !== "boss");
-          const maxIdx = Math.min(pool.length, 2 + Math.floor(t / 30));
-          const pick = pool[Math.floor(Math.random() * maxIdx)];
-          spawnEnemy(pick);
-          // occasional ohio after 2 min
-          if (t > 120 && Math.random() < 0.08) spawnEnemy(pool[pool.length - 1]);
+          if (s.enemies.length < MAX_ENEMIES) {
+            const pool = ENEMIES.filter(e => e.behavior !== "boss");
+            const maxIdx = Math.min(pool.length, 2 + Math.floor(t / 30));
+            const pick = pool[Math.floor(Math.random() * maxIdx)];
+            spawnEnemy(pick);
+            if (!s.bossActive && t > 120 && Math.random() < 0.08) spawnEnemy(pool[pool.length - 1]);
+          }
         }
 
-        // boss every 90s
+        // boss every 90s — never spawn another while one lives
         s.bossTimer -= dt;
         if (s.bossTimer <= 0) {
           s.bossTimer = 90;
-          const boss = ENEMIES.find(e => e.behavior === "boss");
-          if (boss) spawnEnemy(boss);
+          if (!s.bossActive) {
+            const boss = ENEMIES.find(e => e.behavior === "boss");
+            if (boss) spawnEnemy(boss);
+          }
         }
 
         // regen
