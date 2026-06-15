@@ -97,7 +97,19 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
     waveXp: 0,
     lastXpGained: 0,
     lastXpAt: -10,
+    bossActive: false,
+    fpsAvg: 60,
+    perfScale: 1, // 1 = full quality, 0.5 = low quality
   });
+
+  // Perf caps (mobile-friendly)
+  const MAX_ENEMIES = 30;
+  const MAX_BULLETS = 80;
+  const MAX_ENEMY_BULLETS = 60;
+  const MAX_PARTICLES = 140;
+  const MAX_FLOATS = 80;
+  const DESPAWN_DIST = 1400; // far-from-player cleanup
+  const DESPAWN_DIST2 = DESPAWN_DIST * DESPAWN_DIST;
 
   const showLevelUp = useCallback(() => {
     const pool = [...UPGRADES];
