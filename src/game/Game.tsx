@@ -97,7 +97,19 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
     waveXp: 0,
     lastXpGained: 0,
     lastXpAt: -10,
+    bossActive: false,
+    fpsAvg: 60,
+    perfScale: 1, // 1 = full quality, 0.5 = low quality
   });
+
+  // Perf caps (mobile-friendly)
+  const MAX_ENEMIES = 30;
+  const MAX_BULLETS = 80;
+  const MAX_ENEMY_BULLETS = 60;
+  const MAX_PARTICLES = 140;
+  const MAX_FLOATS = 80;
+  const DESPAWN_DIST = 1400; // far-from-player cleanup
+  const DESPAWN_DIST2 = DESPAWN_DIST * DESPAWN_DIST;
 
   const showLevelUp = useCallback(() => {
     const pool = [...UPGRADES];
@@ -185,16 +197,26 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
     };
 
     const spawnEnemy = (type: EnemyDef) => {
+      const isBoss = type.behavior === "boss";
+      // ENEMY CAP — recycle oldest non-boss when full
+      if (s.enemies.length >= MAX_ENEMIES) {
+        if (isBoss) {
+          // make room for boss by killing the oldest non-boss
+          const idx = s.enemies.findIndex(e => !e.isBoss);
+          if (idx >= 0) s.enemies.splice(idx, 1);
+          else return; // already capped with bosses
+        } else {
+          return; // skip spawning trash mobs over cap
+        }
+      }
       const angle = Math.random() * Math.PI * 2;
       const dist = 600;
       const pos = {
         x: s.player.pos.x + Math.cos(angle) * dist,
         y: s.player.pos.y + Math.sin(angle) * dist,
       };
-      // gentle ramp: ~0% bonus first 2 min, +60% by 5 min, then ohio scaling
       const t = s.time;
       const scale = 1 + Math.max(0, (t - 60) / 240) + s.chaosLevel * 0.1;
-      const isBoss = type.behavior === "boss";
       s.enemies.push({
         id: type.id, emoji: type.emoji,
         pos, hp: type.hp * scale, maxHp: type.hp * scale,
@@ -218,7 +240,11 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
     };
 
     const burst = (pos: Vec, color: string, n = 12) => {
-      for (let i = 0; i < n; i++) {
+      // BOSS_MODE + perf scaling
+      const scaled = Math.max(1, Math.floor(n * s.perfScale * (s.bossActive ? 0.4 : 1)));
+      const budget = Math.max(0, MAX_PARTICLES - s.particles.length);
+      const count = Math.min(scaled, budget);
+      for (let i = 0; i < count; i++) {
         const a = Math.random() * Math.PI * 2;
         const sp = 80 + Math.random() * 150;
         s.particles.push({
@@ -234,6 +260,14 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       const dt = Math.min(0.05, (now - s.lastFrame) / 1000);
       s.lastFrame = now;
 
+      // FPS tracking + adaptive perf scale
+      if (dt > 0) {
+        const fps = 1 / dt;
+        s.fpsAvg = s.fpsAvg * 0.9 + fps * 0.1;
+        const target = s.fpsAvg < 40 ? 0.45 : s.fpsAvg < 50 ? 0.7 : 1;
+        s.perfScale += (target - s.perfScale) * Math.min(1, dt * 1.5);
+      }
+
       const canvas = canvasRef.current;
       if (!canvas) return;
       const ctx = canvas.getContext("2d");
@@ -241,11 +275,15 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
       if (!s.pausedRef && s.alive) {
         s.time += dt;
+        // BOSS_MODE flag — true while any boss is alive
+        s.bossActive = false;
+        for (const e of s.enemies) { if (e.isBoss) { s.bossActive = true; break; } }
+
         s.chaosTimer += dt;
         if (s.chaosTimer >= 20) {
           s.chaosTimer = 0;
           s.chaosLevel++;
-          triggerChaos();
+          if (!s.bossActive) triggerChaos(); // skip chaos during boss
         }
         s.gravityFlip = Math.max(0, s.gravityFlip - dt);
 
@@ -270,28 +308,31 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         s.camera.x = Math.max(0, Math.min(WORLD_W - CANVAS_W / CAMERA_ZOOM, s.camera.x));
         s.camera.y = Math.max(0, Math.min(WORLD_H - CANVAS_H / CAMERA_ZOOM, s.camera.y));
 
-        // spawn (gentler early, ramps after 60s)
+        // spawn (gentler early, ramps after 60s) — throttled in BOSS_MODE + by perf
         s.spawnTimer -= dt;
         if (s.spawnTimer <= 0) {
           const t = s.time;
-          // interval: 2.2s at start → 0.35s after ~5 min
-          const interval = Math.max(0.35, 2.2 - t / 180 - s.chaosLevel * 0.08);
+          let interval = Math.max(0.35, 2.2 - t / 180 - s.chaosLevel * 0.08);
+          if (s.bossActive) interval *= 3.5;          // ~25-30% spawn rate during boss
+          if (s.perfScale < 0.8) interval *= 1.6;     // back off when FPS sags
           s.spawnTimer = interval;
-          // available enemy pool grows over time (skip boss=last)
-          const pool = ENEMIES.filter(e => e.behavior !== "boss");
-          const maxIdx = Math.min(pool.length, 2 + Math.floor(t / 30));
-          const pick = pool[Math.floor(Math.random() * maxIdx)];
-          spawnEnemy(pick);
-          // occasional ohio after 2 min
-          if (t > 120 && Math.random() < 0.08) spawnEnemy(pool[pool.length - 1]);
+          if (s.enemies.length < MAX_ENEMIES) {
+            const pool = ENEMIES.filter(e => e.behavior !== "boss");
+            const maxIdx = Math.min(pool.length, 2 + Math.floor(t / 30));
+            const pick = pool[Math.floor(Math.random() * maxIdx)];
+            spawnEnemy(pick);
+            if (!s.bossActive && t > 120 && Math.random() < 0.08) spawnEnemy(pool[pool.length - 1]);
+          }
         }
 
-        // boss every 90s
+        // boss every 90s — never spawn another while one lives
         s.bossTimer -= dt;
         if (s.bossTimer <= 0) {
           s.bossTimer = 90;
-          const boss = ENEMIES.find(e => e.behavior === "boss");
-          if (boss) spawnEnemy(boss);
+          if (!s.bossActive) {
+            const boss = ENEMIES.find(e => e.behavior === "boss");
+            if (boss) spawnEnemy(boss);
+          }
         }
 
         // regen
@@ -403,24 +444,29 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
             if (e.shootTimer <= 0) {
               e.shootTimer = 2 + Math.random() * 1.5;
               const speed = 260;
-              s.enemyBullets.push({
-                pos: { ...e.pos }, vel: { x: nx * speed, y: ny * speed },
-                life: 3.5, dmg: e.dmg * 0.7, emoji: "🪄", rot: Math.atan2(ny, nx),
-              });
+              if (s.enemyBullets.length < MAX_ENEMY_BULLETS) {
+                s.enemyBullets.push({
+                  pos: { ...e.pos }, vel: { x: nx * speed, y: ny * speed },
+                  life: 3.5, dmg: e.dmg * 0.7, emoji: "🪄", rot: Math.atan2(ny, nx),
+                });
+              }
             }
           } else if (e.behavior === "boss") {
             e.pos.x += nx * e.speed * dt;
             e.pos.y += ny * e.speed * dt;
             e.shootTimer -= dt;
             if (e.shootTimer <= 0) {
-              e.shootTimer = 1.8;
-              // 8-way spread
-              for (let i = 0; i < 8; i++) {
-                const a = (i / 8) * Math.PI * 2 + s.time;
-                s.enemyBullets.push({
-                  pos: { ...e.pos }, vel: { x: Math.cos(a) * 220, y: Math.sin(a) * 220 },
-                  life: 4, dmg: e.dmg * 0.5, emoji: "💀", rot: a,
-                });
+              e.shootTimer = s.perfScale < 0.8 ? 2.8 : 2.2;
+              // 6-way spread (was 8) — capped, controlled cadence
+              const nBullets = s.perfScale < 0.7 ? 4 : 6;
+              if (s.enemyBullets.length + nBullets <= MAX_ENEMY_BULLETS) {
+                for (let i = 0; i < nBullets; i++) {
+                  const a = (i / nBullets) * Math.PI * 2 + s.time;
+                  s.enemyBullets.push({
+                    pos: { ...e.pos }, vel: { x: Math.cos(a) * 220, y: Math.sin(a) * 220 },
+                    life: 3.5, dmg: e.dmg * 0.5, emoji: "💀", rot: a,
+                  });
+                }
               }
             }
           } else {
@@ -512,9 +558,13 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
               s.wave++;
               s.waveXp = 0;
             }
-            burst(e.pos, e.color, e.isBoss ? 60 : 20);
-            // brutal emoji splatter
-            const splatCount = (e.isBoss ? 40 : 14) + Math.floor(Math.random() * 8);
+            burst(e.pos, e.color, e.isBoss ? 36 : 14);
+            // brutal emoji splatter — scaled by perf + capped by float budget
+            const baseSplat = (e.isBoss ? 22 : 8) + Math.floor(Math.random() * 4);
+            const splatCount = Math.min(
+              Math.max(2, Math.floor(baseSplat * s.perfScale)),
+              Math.max(0, MAX_FLOATS - s.floats.length - 2)
+            );
             for (let k = 0; k < splatCount; k++) {
               const a = Math.random() * Math.PI * 2;
               const sp = 120 + Math.random() * 280;
@@ -531,7 +581,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
               } as any);
             }
             // big center word
-            s.floats.push({
+            if (s.floats.length < MAX_FLOATS) s.floats.push({
               pos: { x: e.pos.x, y: e.pos.y - 10 },
               text: e.isBoss ? "BOSS COOKED!!" : SPLAT_WORDS[Math.floor(Math.random() * SPLAT_WORDS.length)],
               life: e.isBoss ? 1.6 : 0.9, color: e.isBoss ? "#ffd35f" : "#ff5fa0", size: e.isBoss ? 44 : 30,
@@ -542,9 +592,23 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
             for (let k = 0; k < dropCount; k++) {
               s.orbs.push(makeNugget(e.pos, Math.max(2, Math.ceil(e.xp * 1.8))));
             }
-          } else stillAlive.push(e);
+          } else {
+            // Auto-cleanup: despawn non-boss enemies that drifted far from player
+            if (!e.isBoss) {
+              const ddx = e.pos.x - s.player.pos.x;
+              const ddy = e.pos.y - s.player.pos.y;
+              if (ddx * ddx + ddy * ddy > DESPAWN_DIST2) continue;
+            }
+            stillAlive.push(e);
+          }
         }
         s.enemies = stillAlive;
+
+        // Hard caps — drop oldest if anything got over budget
+        if (s.bullets.length > MAX_BULLETS) s.bullets.splice(0, s.bullets.length - MAX_BULLETS);
+        if (s.enemyBullets.length > MAX_ENEMY_BULLETS) s.enemyBullets.splice(0, s.enemyBullets.length - MAX_ENEMY_BULLETS);
+        if (s.particles.length > MAX_PARTICLES) s.particles.splice(0, s.particles.length - MAX_PARTICLES);
+        if (s.floats.length > MAX_FLOATS) s.floats.splice(0, s.floats.length - MAX_FLOATS);
 
         // nuggets: physics toss + gentle magnet only when close
         for (const o of s.orbs) {
