@@ -8,7 +8,7 @@ import { defaultSave, type SaveData, type LeaderboardEntry } from "@/game/types"
 import { loadSave, saveGame } from "@/game/storage";
 import { sfx, audioState } from "@/game/audio";
 import { music } from "@/game/music";
-import { newlyUnlocked, type Achievement } from "@/game/achievements";
+import { newlyUnlocked, ACHIEVEMENTS, type Achievement } from "@/game/achievements";
 import { useAuth } from "@/integrations/supabase/useAuth";
 import { loadCloudSave, pushCloudSave } from "@/integrations/supabase/cloudSave";
 
@@ -206,6 +206,7 @@ function Index() {
 
 
   const equippedSkin = SKINS.find(s => s.id === save.equippedSkin)?.emoji ?? "🤡";
+  const canDaily = Date.now() - save.lastDailyClaim >= 24 * 60 * 60 * 1000;
 
   if (screen === "playing") {
     return (
@@ -338,62 +339,87 @@ function Index() {
         </div>
       )}
 
-      {/* floating brainrot emojis bg */}
+      {/* animated background: pulsing glow + drifting brainrot emojis */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        {["🚽", "💀", "🗿", "👹", "🥐", "📺", "👽", "🧠"].map((e, i) => (
-          <div key={i} className="absolute text-4xl opacity-20 animate-bounce-hard"
-            style={{ left: `${(i * 13) % 100}%`, top: `${(i * 23) % 100}%`, animationDelay: `${i * 0.2}s` }}>{e}</div>
+        <div className="absolute left-1/2 top-[38%] h-[440px] w-[440px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--neon-purple)]/20 blur-3xl animate-pulse-glow" />
+        {["🚽", "💀", "🗿", "👹", "🥐", "📺", "👽", "🧠", "😈", "🤡", "👾", "🦷"].map((e, i) => (
+          <div key={i} className="absolute select-none will-change-transform"
+            style={{
+              left: `${(i * 17 + 5) % 95}%`,
+              top: `${(i * 29 + 4) % 90}%`,
+              fontSize: `${1.5 + (i % 4) * 0.9}rem`,
+              opacity: 0.1 + (i % 3) * 0.045,
+              animation: `drift ${5 + (i % 5)}s ease-in-out infinite`,
+              animationDelay: `${i * 0.35}s`,
+            }}>{e}</div>
         ))}
       </div>
 
-      <div className="relative z-10 w-full max-w-sm text-center">
-        <div className="mb-1 flex items-center justify-center gap-2 text-[10px] font-black tracking-[0.25em] text-muted-foreground">
-          <span className="h-px w-8 bg-[var(--neon-cyan)]/60" />
-          SURVIVOR TERMINAL
-          <span className="h-px w-8 bg-[var(--neon-pink)]/60" />
+      {/* title */}
+      <div className="relative z-10 w-full max-w-sm text-center pt-2">
+        <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-white/10 bg-black/40 px-3 py-1 text-[9px] font-black tracking-[0.3em] text-white/70">
+          <span className="h-1.5 w-1.5 rounded-full bg-[var(--neon-lime)] animate-pulse" />
+          SKIBIDI SURVIVOR
         </div>
-        <h1 className="text-4xl md:text-6xl font-black leading-[0.85] animate-rainbow-text">BRAINROT</h1>
-        <div className="text-4xl md:text-6xl font-black leading-none neon-text-cyan">BOSSFIGHT</div>
+        <h1 className="text-5xl md:text-7xl font-black leading-[0.82] animate-rainbow-text animate-title-glow">BRAINROT</h1>
+        <div className="text-5xl md:text-7xl font-black leading-[0.85] neon-text-cyan animate-title-glow">BOSSFIGHT</div>
+        <div className="mt-2 text-[11px] font-black uppercase tracking-[0.2em] text-white/45">endless chaos · get cooked</div>
       </div>
 
-      <div className="relative z-10 flex w-full max-w-sm items-center justify-between rounded-2xl border-2 border-[var(--neon-purple)] bg-card/80 px-4 py-2 shadow-[0_0_30px_var(--neon-purple)]">
-        <div className="text-left">
-          <div className="text-[10px] font-black text-muted-foreground">CURRENT GOON</div>
-          <div className="max-w-40 truncate text-sm font-black neon-text-cyan">{save.playerName}</div>
-          {save.premiumPass && <div className="mt-1 text-[9px] font-black neon-text-yellow">👑 PREMIUM ACTIVE</div>}
+      {/* profile card — tap to change skin */}
+      <button onClick={() => setModal("skins")}
+        className="group relative z-10 flex w-full max-w-sm items-center justify-between gap-3 overflow-hidden rounded-2xl border-2 border-[var(--neon-purple)] bg-gradient-to-br from-card/90 to-black/70 px-4 py-3 shadow-[0_0_30px_-4px_var(--neon-purple)] active:scale-[0.98] transition-transform">
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-white/5" />
+        <div className="min-w-0 text-left">
+          <div className="text-[9px] font-black tracking-widest text-white/50">CURRENT GOON</div>
+          <div className="max-w-28 truncate text-sm font-black neon-text-cyan">{save.playerName}</div>
+          {save.dailyStreak > 0 && <div className="mt-0.5 text-[9px] font-black neon-text-yellow">🔥 {save.dailyStreak}d streak</div>}
+          {save.premiumPass && <div className="mt-0.5 text-[9px] font-black neon-text-yellow">👑 PREMIUM</div>}
         </div>
-        <div className="text-6xl md:text-8xl animate-bounce-hard">{equippedSkin}</div>
-        <div className="text-right">
-          <div className="text-[10px] text-muted-foreground">BEST RUN</div>
-          <div className="text-xl font-black neon-text-yellow">{save.highScore}</div>
+        <div className="relative shrink-0">
+          <div className="absolute inset-0 rounded-full bg-[var(--neon-cyan)]/20 blur-xl" />
+          <div className="relative text-6xl md:text-7xl animate-bounce-hard">{equippedSkin}</div>
+          <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/15 bg-black/70 px-1.5 py-0.5 text-[8px] font-black text-white/70 opacity-0 transition-opacity group-hover:opacity-100">TAP = SKIN</div>
         </div>
-      </div>
+        <div className="shrink-0 text-right">
+          <div className="text-[9px] font-black tracking-widest text-white/50">BEST RUN</div>
+          <div className="text-2xl font-black neon-text-yellow tabular-nums">{save.highScore}</div>
+        </div>
+      </button>
 
+      {/* controls */}
       <div className="relative z-10 w-full max-w-sm flex flex-col gap-3">
         <div className="flex justify-center gap-2 text-xs font-black">
-          <div className="px-3 py-1.5 rounded-full bg-black/60 border border-[var(--neon-yellow)] neon-text-yellow">🪙 {save.coins}</div>
-          <div className="px-3 py-1.5 rounded-full bg-black/60 border border-[var(--neon-cyan)] neon-text-cyan">💎 {save.gems}</div>
-          <button onClick={() => setModal("shop")} className="px-3 py-1.5 rounded-full bg-[var(--neon-lime)] text-primary-foreground border border-[var(--neon-lime)] font-black">＋ SHOP</button>
+          <div className="px-3 py-1.5 rounded-full bg-black/60 border border-[var(--neon-yellow)]/70 neon-text-yellow tabular-nums shadow-[0_0_12px_-4px_var(--neon-yellow)]">🪙 {save.coins}</div>
+          <div className="px-3 py-1.5 rounded-full bg-black/60 border border-[var(--neon-cyan)]/70 neon-text-cyan tabular-nums shadow-[0_0_12px_-4px_var(--neon-cyan)]">💎 {save.gems}</div>
+          <button onClick={() => setModal("shop")} className="px-3 py-1.5 rounded-full bg-[var(--neon-lime)] text-black border border-[var(--neon-lime)] font-black active:scale-95 transition-transform shadow-[0_0_14px_-2px_var(--neon-lime)]">＋ SHOP</button>
         </div>
 
-        <button onClick={startGame} className="chaos-btn py-5 text-2xl animate-pulse-glow active:[&]:chaos-btn-active">
-          PLAY NOW 🔥
+        <button onClick={startGame} className="chaos-btn relative overflow-hidden py-5 text-2xl animate-pulse-glow active:[&]:chaos-btn-active">
+          <span className="relative z-10">PLAY NOW 🔥</span>
+          <span className="pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40 blur-md animate-sheen" />
         </button>
 
         <div className="grid grid-cols-3 gap-2">
           {[
-            { tab: "daily" as const, label: "Daily", emoji: "🎁" },
-            { tab: "lootbox" as const, label: "Loot Box", emoji: "📦" },
-            { tab: "battlepass" as const, label: "Pass", emoji: "🏅" },
-            { tab: "skins" as const, label: "Skins", emoji: "🎭" },
-            { tab: "shop" as const, label: save.premiumPass ? "Premium" : "Shop", emoji: save.premiumPass ? "👑" : "💰" },
-            { tab: "leaderboard" as const, label: "Leaders", emoji: "🏆" },
-            { tab: "achievements" as const, label: "Goals", emoji: "🎯" },
-          ].map((b, i) => (
-            <button key={i} onClick={() => b.tab && setModal(b.tab)}
-              className="p-2 rounded-xl bg-card/90 border-2 border-[var(--neon-purple)] hover:border-[var(--neon-cyan)] hover:scale-105 active:scale-95 transition-all shadow-[0_4px_0_var(--neon-purple)]">
+            { tab: "daily", label: "Daily", emoji: "🎁", color: "var(--neon-lime)", badge: canDaily ? "!" : null, urgent: true },
+            { tab: "lootbox", label: "Loot Box", emoji: "📦", color: "var(--neon-cyan)", badge: null, urgent: false },
+            { tab: "battlepass", label: "Pass", emoji: "🏅", color: "var(--neon-yellow)", badge: null, urgent: false },
+            { tab: "skins", label: "Skins", emoji: "🎭", color: "var(--neon-pink)", badge: null, urgent: false },
+            { tab: "shop", label: save.premiumPass ? "Premium" : "Shop", emoji: save.premiumPass ? "👑" : "💰", color: "var(--legendary)", badge: null, urgent: false },
+            { tab: "leaderboard", label: "Leaders", emoji: "🏆", color: "var(--neon-cyan)", badge: null, urgent: false },
+            { tab: "achievements", label: "Goals", emoji: "🎯", color: "var(--neon-purple)", badge: `${save.unlockedAchievements?.length ?? 0}/${ACHIEVEMENTS.length}`, urgent: false },
+          ].map((b) => (
+            <button key={b.tab} onClick={() => setModal(b.tab as ModalTab)}
+              className="relative p-2.5 rounded-xl bg-card/90 border-2 hover:scale-105 active:scale-95 transition-all"
+              style={{ borderColor: b.color, boxShadow: `0 3px 0 -1px ${b.color}, 0 0 16px -7px ${b.color}` }}>
               <div className="text-2xl">{b.emoji}</div>
               <div className="text-[10px] font-black uppercase">{b.label}</div>
+              {b.badge && (
+                <span className={`absolute -top-1.5 -right-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[9px] font-black border border-black ${b.urgent ? "bg-[var(--neon-pink)] text-white shadow-[0_0_8px_var(--neon-pink)] animate-pulse" : "bg-black/85 text-white/80 border-white/20"}`}>
+                  {b.badge}
+                </span>
+              )}
             </button>
           ))}
         </div>
