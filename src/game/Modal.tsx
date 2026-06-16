@@ -115,26 +115,42 @@ export function Modal({ save, onChange, onClose, tab }: Props) {
         </div>
 
         {tab === "skins" && (
-          <div className="grid grid-cols-2 gap-3">
-            {SKINS.map(s => {
-              const owned = save.ownedSkins.includes(s.id);
-              const equipped = save.equippedSkin === s.id;
-              return (
-                <button key={s.id} onClick={() => buySkin(s.id, s.price)}
-                  className="p-3 rounded-xl border-2 hover:scale-105 transition-transform active:scale-95"
-                  style={{ borderColor: RARITY_COLOR[s.rarity], boxShadow: `0 0 20px ${RARITY_COLOR[s.rarity]}` }}>
-                  <div className="text-5xl mb-1">{s.emoji}</div>
-                  <div className="text-xs font-black text-white">{s.name}</div>
-                  <div className="text-[10px] uppercase" style={{ color: RARITY_COLOR[s.rarity] }}>{s.rarity}</div>
-                  <div className="text-xs mt-1 font-black">
-                    {equipped ? <span className="neon-text-lime">EQUIPPED</span>
-                      : owned ? <span className="neon-text-cyan">EQUIP</span>
-                      : <span className="neon-text-yellow">🪙 {s.price}</span>}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+          <>
+            <div className="mb-3 flex items-center justify-between text-xs">
+              <span className="font-black text-white/70">COLLECTION</span>
+              <span className="font-black neon-text-lime tabular-nums">{save.ownedSkins.length}/{SKINS.length}</span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {SKINS.map(s => {
+                const owned = save.ownedSkins.includes(s.id);
+                const equipped = save.equippedSkin === s.id;
+                const affordable = owned || save.coins >= s.price;
+                return (
+                  <button key={s.id} onClick={() => buySkin(s.id, s.price)}
+                    className={`relative rounded-xl border-2 p-2 transition-transform active:scale-95 ${affordable ? "hover:scale-105" : ""}`}
+                    style={{
+                      borderColor: RARITY_COLOR[s.rarity],
+                      background: equipped ? "rgba(255,255,255,0.07)" : "rgba(0,0,0,0.35)",
+                      boxShadow: equipped
+                        ? `0 0 18px -2px ${RARITY_COLOR[s.rarity]}`
+                        : owned ? `0 0 9px -4px ${RARITY_COLOR[s.rarity]}` : "none",
+                    }}>
+                    <div className={`text-4xl ${owned ? "" : "opacity-70 grayscale-[0.5]"}`}>{s.emoji}</div>
+                    <div className="truncate text-[9px] font-black text-white">{s.name}</div>
+                    <div className="text-[8px] font-black uppercase" style={{ color: RARITY_COLOR[s.rarity] }}>{s.rarity}</div>
+                    <div className="mt-0.5 text-[10px] font-black">
+                      {equipped ? <span className="neon-text-lime">✓ ON</span>
+                        : owned ? <span className="neon-text-cyan">EQUIP</span>
+                        : <span className={affordable ? "neon-text-lime" : "text-white/45"}>🪙 {s.price}</span>}
+                    </div>
+                    {equipped && (
+                      <span className="absolute -top-1.5 -right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--neon-lime)] text-[9px] font-black text-black border border-black">✓</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </>
         )}
 
         {tab === "shop" && (

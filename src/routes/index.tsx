@@ -9,6 +9,7 @@ import { loadSave, saveGame } from "@/game/storage";
 import { sfx, audioState } from "@/game/audio";
 import { music } from "@/game/music";
 import { newlyUnlocked, ACHIEVEMENTS, type Achievement } from "@/game/achievements";
+import { RewardBurst } from "@/game/RewardBurst";
 import { useAuth } from "@/integrations/supabase/useAuth";
 import { loadCloudSave, pushCloudSave } from "@/integrations/supabase/cloudSave";
 
@@ -222,18 +223,22 @@ function Index() {
 
   if (screen === "gameover") {
     return (
-      <div className="fixed inset-0 flex items-center justify-center p-4 bg-gradient-to-b from-[oklch(0.2_0.15_320)] to-black">
-        <div className="w-full max-w-md text-center animate-pop">
-          <div className="text-7xl mb-3 animate-wiggle">{newHigh ? "🏆" : "💀"}</div>
-          <h1 className="text-4xl font-black animate-rainbow-text mb-2">{newHigh ? "NEW BEST!" : "YOU GOT COOKED"}</h1>
-          <div className="text-sm text-white/70 mb-6">{newHigh ? "you cooked everyone. flex it. 🔥" : "L + ratio + skibidi + you fell off"}</div>
+      <div className="fixed inset-0 flex items-center justify-center p-3 bg-gradient-to-b from-[oklch(0.2_0.15_320)] to-black overflow-hidden">
+        <div className="pointer-events-none absolute left-1/2 top-1/3 h-[460px] w-[460px] -translate-x-1/2 -translate-y-1/2 rounded-full blur-3xl"
+          style={{ background: newHigh ? "var(--legendary)" : "var(--neon-pink)", opacity: 0.18 }} />
+        {newHigh && <RewardBurst emojis={["🏆", "🪙", "✨", "🔥", "👑"]} count={40} />}
 
-          <div className="bg-card border-4 border-[var(--neon-pink)] rounded-2xl p-5 mb-4 shadow-[0_0_40px_var(--neon-pink)]">
+        <div className="relative z-10 w-full max-w-md max-h-[95vh] overflow-y-auto text-center animate-pop px-1">
+          <div className={`text-7xl mb-2 ${newHigh ? "animate-bounce-hard" : "animate-wiggle"}`}>{newHigh ? "🏆" : "💀"}</div>
+          <h1 className={`text-4xl font-black mb-1 ${newHigh ? "animate-rainbow-text animate-title-glow" : "animate-rainbow-text"}`}>{newHigh ? "NEW BEST!" : "YOU GOT COOKED"}</h1>
+          <div className="text-sm text-white/70 mb-4">{newHigh ? "you cooked everyone. flex it. 🔥" : "L + ratio + skibidi + you fell off"}</div>
+
+          <div className="bg-card border-4 border-[var(--neon-pink)] rounded-2xl p-4 mb-3 shadow-[0_0_40px_-4px_var(--neon-pink)]">
             <div className="grid grid-cols-2 gap-3">
-              <div><div className="text-xs text-white/60">SCORE</div><div className="text-3xl font-black neon-text-yellow">{lastScore}</div></div>
-              <div><div className="text-xs text-white/60">HIGH</div><div className="text-3xl font-black neon-text-pink">{save.highScore}</div></div>
-              <div><div className="text-xs text-white/60">🪙 EARNED</div><div className="text-2xl font-black neon-text-yellow">+{lastRunCoins}</div></div>
-              <div><div className="text-xs text-white/60">PASS XP</div><div className="text-2xl font-black neon-text-lime">+{Math.floor(lastScore / 10)}</div></div>
+              <div><div className="text-xs text-white/60">SCORE</div><div className="text-3xl font-black neon-text-yellow tabular-nums">{lastScore}</div></div>
+              <div><div className="text-xs text-white/60">HIGH</div><div className="text-3xl font-black neon-text-pink tabular-nums">{save.highScore}</div></div>
+              <div><div className="text-xs text-white/60">🪙 EARNED</div><div className="text-2xl font-black neon-text-yellow tabular-nums">+{lastRunCoins}</div></div>
+              <div><div className="text-xs text-white/60">PASS XP</div><div className="text-2xl font-black neon-text-lime tabular-nums">+{Math.floor(lastScore / 10)}</div></div>
             </div>
             {lastRunGems > 0 && (
               <div className="mt-3 pt-3 border-t border-white/10 text-sm font-black neon-text-cyan">💎 +{lastRunGems} gems from bosses</div>
@@ -272,23 +277,27 @@ function Index() {
           {/* Double-coins offer (gem sink) — only when there's something to double */}
           {lastRunCoins > 0 && (
             <button onClick={doubleCoins} disabled={doubledRun || save.gems < 10}
-              className="w-full mb-3 py-3 rounded-2xl bg-gradient-to-r from-[var(--neon-yellow)]/25 to-[var(--legendary)]/25 border-2 border-[var(--neon-yellow)] font-black neon-text-yellow shadow-[0_0_20px_var(--legendary)] active:scale-95 transition-transform disabled:opacity-40">
+              className="w-full mb-3 py-3 rounded-2xl bg-gradient-to-r from-[var(--neon-yellow)]/25 to-[var(--legendary)]/25 border-2 border-[var(--neon-yellow)] font-black neon-text-yellow shadow-[0_0_20px_-4px_var(--legendary)] active:scale-95 transition-transform disabled:opacity-40">
               {doubledRun ? "✓ COINS DOUBLED" : `💎 DOUBLE COINS (+${lastRunCoins}) · 10`}
             </button>
           )}
 
+          {/* REMATCH hero — the "one more run" hook */}
+          <button onClick={startGame} className="chaos-btn relative overflow-hidden w-full py-5 text-2xl mb-2 animate-pulse-glow active:[&]:chaos-btn-active">
+            <span className="relative z-10">REMATCH 🔥</span>
+            <span className="pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40 blur-md animate-sheen" />
+          </button>
           <div className="flex gap-2 mb-3">
-            <button onClick={startGame} className="chaos-btn flex-1 py-4 active:[&]:chaos-btn-active">REMATCH 🔥</button>
             <button onClick={shareScore}
-              className="px-4 py-4 rounded-full bg-black border-2 border-[var(--neon-lime)] neon-text-lime font-black text-xs active:scale-95 transition-transform">
+              className="flex-1 py-3 rounded-full bg-black border-2 border-[var(--neon-lime)] neon-text-lime font-black text-sm active:scale-95 transition-transform">
               {shared ? "✓ SHARED" : "📲 SHARE"}
             </button>
             <button onClick={() => setShowClip(true)} disabled={!clipFrames.length}
-              className="px-4 py-4 rounded-full bg-black border-2 border-[var(--neon-cyan)] neon-text-cyan font-black text-xs disabled:opacity-50">
+              className="flex-1 py-3 rounded-full bg-black border-2 border-[var(--neon-cyan)] neon-text-cyan font-black text-sm disabled:opacity-50 active:scale-95 transition-transform">
               📹 CLIP
             </button>
           </div>
-          <div className="flex gap-2 justify-center text-xs">
+          <div className="flex gap-2 justify-center text-xs pb-1">
             <button onClick={() => setModal("leaderboard")} className="text-[var(--neon-lime)] underline">🏆 leaderboard</button>
             <span className="text-white/30">·</span>
             <button onClick={() => setScreen("menu")} className="text-white/60 underline">back to menu</button>
