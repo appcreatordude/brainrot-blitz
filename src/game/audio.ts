@@ -98,4 +98,28 @@ export const sfx = {
       o.connect(g).connect(c.destination); o.start(c.currentTime + i * 0.05); o.stop(c.currentTime + i * 0.05 + 0.2);
     });
   },
+  tick() {
+    const c = getCtx(); if (!c) return;
+    const o = c.createOscillator(); const g = c.createGain();
+    o.type = "square"; o.frequency.setValueAtTime(1100, c.currentTime);
+    g.gain.setValueAtTime(0.05, c.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.04);
+    o.connect(g).connect(c.destination); o.start(); o.stop(c.currentTime + 0.05);
+  },
 };
+
+/**
+ * Schedules decelerating "tick" clicks across a spin (case/wheel) — the gaps grow
+ * so it sounds like a reel slowing to a stop. Returns a cancel fn.
+ */
+export function spinTicks(durationMs: number): () => void {
+  if (muted || typeof window === "undefined") return () => {};
+  const ids: number[] = [];
+  let t = 0, gap = 55;
+  while (t < durationMs - 250) {
+    ids.push(window.setTimeout(() => sfx.tick(), t));
+    t += gap;
+    gap *= 1.11;
+  }
+  return () => ids.forEach(clearTimeout);
+}

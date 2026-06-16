@@ -1,7 +1,7 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { RARITY_COLOR } from "./data";
 import type { SaveData, Rarity } from "./types";
-import { sfx, haptic } from "./audio";
+import { sfx, haptic, spinTicks } from "./audio";
 import { RewardBurst } from "./RewardBurst";
 
 interface Props {
@@ -41,6 +41,9 @@ export function CaseOpening({ save, onChange }: Props) {
   const [phase, setPhase] = useState<"idle" | "spinning" | "done">("idle");
   const [won, setWon] = useState<Pull | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
+  const tickCancel = useRef<(() => void) | null>(null);
+
+  useEffect(() => () => tickCancel.current?.(), []);
 
   const open = () => {
     if (phase === "spinning" || save.gems < COST) return;
@@ -63,6 +66,8 @@ export function CaseOpening({ save, onChange }: Props) {
     setPhase("spinning");
     sfx.chaos();
     haptic(15);
+    tickCancel.current?.();
+    tickCancel.current = spinTicks(SPIN_MS);
 
     // Next frames: enable the transition, then set the target offset so it animates.
     requestAnimationFrame(() => {

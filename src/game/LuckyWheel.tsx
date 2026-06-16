@@ -1,6 +1,6 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { SaveData } from "./types";
-import { sfx, haptic } from "./audio";
+import { sfx, haptic, spinTicks } from "./audio";
 import { RewardBurst } from "./RewardBurst";
 
 interface Props {
@@ -47,6 +47,9 @@ export function LuckyWheel({ save, onChange }: Props) {
   const [result, setResult] = useState<Segment | null>(null);
   const [showBurst, setShowBurst] = useState(false);
   const rotationRef = useRef(0);
+  const tickCancel = useRef<(() => void) | null>(null);
+
+  useEffect(() => () => tickCancel.current?.(), []);
 
   const now = Date.now();
   const sinceFree = now - (save.lastWheelSpin || 0);
@@ -75,6 +78,8 @@ export function LuckyWheel({ save, onChange }: Props) {
     setRotation(target);
     sfx.chaos();
     haptic(20);
+    tickCancel.current?.();
+    tickCancel.current = spinTicks(SPIN_MS);
 
     window.setTimeout(() => {
       const seg = SEGMENTS[idx];
