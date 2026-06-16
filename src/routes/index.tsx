@@ -1,11 +1,16 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
 import { Game } from "@/game/Game";
 import { Modal } from "@/game/Modal";
+import { AuthModal } from "@/game/AuthModal";
 import { SKINS } from "@/game/data";
 import { defaultSave, type SaveData, type LeaderboardEntry } from "@/game/types";
 import { loadSave, saveGame } from "@/game/storage";
-import { sfx } from "@/game/audio";
+import { sfx, audioState } from "@/game/audio";
+import { music } from "@/game/music";
+import { newlyUnlocked, type Achievement } from "@/game/achievements";
+import { useAuth } from "@/integrations/supabase/useAuth";
+import { loadCloudSave, pushCloudSave } from "@/integrations/supabase/cloudSave";
 
 export const Route = createFileRoute("/")({
   component: Index,
@@ -18,7 +23,7 @@ export const Route = createFileRoute("/")({
 });
 
 type Screen = "menu" | "playing" | "gameover";
-type ModalTab = "shop" | "skins" | "lootbox" | "battlepass" | "daily" | "leaderboard" | null;
+type ModalTab = "shop" | "skins" | "lootbox" | "battlepass" | "daily" | "leaderboard" | "achievements" | null;
 
 const RANDOM_NAMES = ["skibidi", "ohio", "rizzler", "sigma", "gyatt", "fanum", "mewing", "based", "npc", "goon", "chad", "alpha"];
 const randomName = () => RANDOM_NAMES[Math.floor(Math.random() * RANDOM_NAMES.length)] + Math.floor(Math.random() * 9999);
@@ -28,19 +33,72 @@ function Index() {
   const [save, setSave] = useState<SaveData>(defaultSave());
   const [screen, setScreen] = useState<Screen>("menu");
   const [modal, setModal] = useState<ModalTab>(null);
+  const [showAuth, setShowAuth] = useState(false);
   const [lastScore, setLastScore] = useState(0);
   const [lastRunCoins, setLastRunCoins] = useState(0);
+  const [lastRunGems, setLastRunGems] = useState(0);
   const [lastRank, setLastRank] = useState<number | null>(null);
   const [clipFrames, setClipFrames] = useState<string[]>([]);
   const [showClip, setShowClip] = useState(false);
   const [clipFrame, setClipFrame] = useState(0);
+  const [muted, setMuted] = useState(false);
+  const [doubledRun, setDoubledRun] = useState(false);
+  const [shared, setShared] = useState(false);
+  const [showHowTo, setShowHowTo] = useState(false);
+  const [newHigh, setNewHigh] = useState(false);
+  const [runAchievements, setRunAchievements] = useState<Achievement[]>([]);
+
+  const auth = useAuth();
+  const [syncedUserId, setSyncedUserId] = useState<string | null>(null);
+  const saveRef = useRef(save);
+  saveRef.current = save;
 
   useEffect(() => {
     const loaded = loadSave();
     if (!loaded.playerName) loaded.playerName = randomName();
     setSave(loaded);
+    setMuted(audioState.muted);
+    try { if (!localStorage.getItem("brainrot-seen-howto")) setShowHowTo(true); } catch {}
   }, []);
   useEffect(() => { saveGame(save); }, [save]);
+
+  // Background music plays only during an active run (stops on menu/gameover).
+  useEffect(() => {
+    if (screen === "playing") music.start();
+    else music.stop();
+    return () => music.stop();
+  }, [screen]);
+
+  // Beim Login: Cloud-Spielstand laden (überschreibt lokal) oder — bei frischem
+  // Account — den lokalen Gast-Spielstand hochladen (Migration). Läuft 1× pro User.
+  useEffect(() => {
+    const uid = auth.userId;
+    if (!uid) { setSyncedUserId(null); return; }
+    if (uid === syncedUserId) return;
+    let cancelled = false;
+    (async () => {
+      const username = (auth.user?.user_metadata as { username?: string } | undefined)?.username;
+      const cloud = await loadCloudSave(uid);
+      if (cancelled) return;
+      if (cloud) {
+        setSave(username ? { ...cloud, playerName: username } : cloud);
+      } else {
+        const migrated = { ...saveRef.current, ...(username ? { playerName: username } : {}) };
+        setSave(migrated);
+        await pushCloudSave(uid, migrated);
+      }
+      if (!cancelled) setSyncedUserId(uid);
+    })();
+    return () => { cancelled = true; };
+  }, [auth.userId, auth.user, syncedUserId]);
+
+  // Debounced Cloud-Sync bei jeder Spielstand-Änderung (nur eingeloggt & nach Initial-Sync).
+  useEffect(() => {
+    const uid = auth.userId;
+    if (!uid || uid !== syncedUserId) return;
+    const t = setTimeout(() => { void pushCloudSave(uid, save); }, 1500);
+    return () => clearTimeout(t);
+  }, [save, auth.userId, syncedUserId]);
 
   // clip playback
   useEffect(() => {
@@ -51,12 +109,64 @@ function Index() {
 
   const startGame = () => {
     sfx.chaos();
+    setDoubledRun(false);
+    setShared(false);
+    setRunAchievements([]);
     setScreen("playing");
   };
 
-  const onGameEnd = (score: number, coins: number, time: number, kills: number) => {
+  // Gem sink #1: revive mid-run. Returns true if the player could afford it.
+  const spendGems = (n: number): boolean => {
+    if (save.gems < n) return false;
+    setSave(s => ({ ...s, gems: Math.max(0, s.gems - n) }));
+    return true;
+  };
+
+  // Gem sink #2: double the coins earned this run (once per game-over).
+  const doubleCoins = () => {
+    if (doubledRun || lastRunCoins <= 0 || save.gems < 10) return;
+    sfx.reward();
+    setSave(s => ({ ...s, gems: s.gems - 10, coins: s.coins + lastRunCoins }));
+    setDoubledRun(true);
+  };
+
+  // Virality: share the score (+ replay frame as image when supported) to drive installs.
+  const shareScore = async () => {
+    const text = newHigh
+      ? `Neuer Highscore: ${lastScore} in Brainrot Bossfight 💀🏆 — schaffst du mehr? 🔥`
+      : `Ich hab ${lastScore} Punkte in Brainrot Bossfight 💀 — schaffst du mehr? 🔥`;
+    const url = typeof window !== "undefined" ? window.location.origin : "";
+    try {
+      const frame = clipFrames[clipFrames.length - 1];
+      const nav = navigator as Navigator & { canShare?: (d: unknown) => boolean };
+      if (frame && nav.canShare) {
+        const blob = await (await fetch(frame)).blob();
+        const file = new File([blob], "brainrot-score.jpg", { type: blob.type || "image/jpeg" });
+        if (nav.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: "Brainrot Bossfight", text, url });
+          setShared(true);
+          return;
+        }
+      }
+      if (navigator.share) {
+        await navigator.share({ title: "Brainrot Bossfight", text, url });
+        setShared(true);
+        return;
+      }
+      await navigator.clipboard.writeText(`${text} ${url}`);
+      setShared(true);
+    } catch { /* user cancelled the share sheet */ }
+  };
+
+  const dismissHowTo = () => {
+    setShowHowTo(false);
+    try { localStorage.setItem("brainrot-seen-howto", "1"); } catch {}
+  };
+
+  const onGameEnd = (score: number, coins: number, time: number, kills: number, gemsEarned: number) => {
     setLastScore(score);
     setLastRunCoins(coins);
+    setLastRunGems(gemsEarned);
     setSave(s => {
       const entry: LeaderboardEntry = {
         name: s.playerName || randomName(),
@@ -69,14 +179,27 @@ function Index() {
         .slice(0, 10);
       const rank = leaderboard.indexOf(entry);
       setLastRank(rank >= 0 ? rank + 1 : null);
-      return {
+      setNewHigh(score > s.highScore && score > 0);
+      const next: SaveData = {
         ...s,
         highScore: Math.max(s.highScore, score),
         totalRuns: s.totalRuns + 1,
+        totalKills: s.totalKills + kills,
         coins: s.coins + coins,
+        gems: s.gems + gemsEarned,
         battlePassXp: s.battlePassXp + Math.floor(score / 10),
         leaderboard,
       };
+      // Achievements: check against the post-run save + this run's stats, grant rewards.
+      const unlocked = newlyUnlocked(next, { score, kills, time });
+      if (unlocked.length) {
+        next.unlockedAchievements = [...next.unlockedAchievements, ...unlocked.map(a => a.id)];
+        for (const a of unlocked) { next.coins += a.coins ?? 0; next.gems += a.gems ?? 0; }
+        setRunAchievements(unlocked);
+      } else {
+        setRunAchievements([]);
+      }
+      return next;
     });
     setScreen("gameover");
   };
@@ -86,8 +209,11 @@ function Index() {
 
   if (screen === "playing") {
     return (
-      <div className="fixed inset-0 bg-black">
-        <Game save={save} onEnd={onGameEnd} onClip={setClipFrames} skin={equippedSkin} />
+      <div className="fixed inset-0 bg-black flex items-center justify-center">
+        <div className="relative h-full w-full" style={{ maxWidth: "calc(100vh * 2 / 3)" }}>
+          <Game save={save} onEnd={onGameEnd} onClip={setClipFrames} skin={equippedSkin}
+            gems={save.gems} onSpendGems={spendGems} />
+        </div>
       </div>
     );
   }
@@ -96,9 +222,9 @@ function Index() {
     return (
       <div className="fixed inset-0 flex items-center justify-center p-4 bg-gradient-to-b from-[oklch(0.2_0.15_320)] to-black">
         <div className="w-full max-w-md text-center animate-pop">
-          <div className="text-7xl mb-3 animate-wiggle">💀</div>
-          <h1 className="text-4xl font-black animate-rainbow-text mb-2">YOU GOT COOKED</h1>
-          <div className="text-sm text-white/70 mb-6">L + ratio + skibidi + you fell off</div>
+          <div className="text-7xl mb-3 animate-wiggle">{newHigh ? "🏆" : "💀"}</div>
+          <h1 className="text-4xl font-black animate-rainbow-text mb-2">{newHigh ? "NEW BEST!" : "YOU GOT COOKED"}</h1>
+          <div className="text-sm text-white/70 mb-6">{newHigh ? "you cooked everyone. flex it. 🔥" : "L + ratio + skibidi + you fell off"}</div>
 
           <div className="bg-card border-4 border-[var(--neon-pink)] rounded-2xl p-5 mb-4 shadow-[0_0_40px_var(--neon-pink)]">
             <div className="grid grid-cols-2 gap-3">
@@ -107,7 +233,30 @@ function Index() {
               <div><div className="text-xs text-white/60">🪙 EARNED</div><div className="text-2xl font-black neon-text-yellow">+{lastRunCoins}</div></div>
               <div><div className="text-xs text-white/60">PASS XP</div><div className="text-2xl font-black neon-text-lime">+{Math.floor(lastScore / 10)}</div></div>
             </div>
+            {lastRunGems > 0 && (
+              <div className="mt-3 pt-3 border-t border-white/10 text-sm font-black neon-text-cyan">💎 +{lastRunGems} gems from bosses</div>
+            )}
           </div>
+
+          {runAchievements.length > 0 && (
+            <div className="mb-3 rounded-xl bg-[var(--neon-cyan)]/10 border-2 border-[var(--neon-cyan)] p-3 animate-pop">
+              <div className="text-xs font-black neon-text-cyan mb-2">🏅 ACHIEVEMENT{runAchievements.length > 1 ? "S" : ""} UNLOCKED</div>
+              <div className="flex flex-col gap-1.5">
+                {runAchievements.map(a => (
+                  <div key={a.id} className="flex items-center gap-2 text-left">
+                    <span className="text-2xl">{a.emoji}</span>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-black text-white truncate">{a.name}</div>
+                      <div className="text-[10px] text-white/60 truncate">{a.desc}</div>
+                    </div>
+                    <div className="text-xs font-black neon-text-yellow whitespace-nowrap">
+                      {a.gems ? `💎 ${a.gems}` : ""}{a.gems && a.coins ? " · " : ""}{a.coins ? `🪙 ${a.coins}` : ""}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {lastRank !== null && (
             <div className="mb-3 px-4 py-2 rounded-xl bg-[var(--neon-lime)]/15 border-2 border-[var(--neon-lime)] animate-pop">
@@ -118,8 +267,20 @@ function Index() {
             </div>
           )}
 
+          {/* Double-coins offer (gem sink) — only when there's something to double */}
+          {lastRunCoins > 0 && (
+            <button onClick={doubleCoins} disabled={doubledRun || save.gems < 10}
+              className="w-full mb-3 py-3 rounded-2xl bg-gradient-to-r from-[var(--neon-yellow)]/25 to-[var(--legendary)]/25 border-2 border-[var(--neon-yellow)] font-black neon-text-yellow shadow-[0_0_20px_var(--legendary)] active:scale-95 transition-transform disabled:opacity-40">
+              {doubledRun ? "✓ COINS DOUBLED" : `💎 DOUBLE COINS (+${lastRunCoins}) · 10`}
+            </button>
+          )}
+
           <div className="flex gap-2 mb-3">
             <button onClick={startGame} className="chaos-btn flex-1 py-4 active:[&]:chaos-btn-active">REMATCH 🔥</button>
+            <button onClick={shareScore}
+              className="px-4 py-4 rounded-full bg-black border-2 border-[var(--neon-lime)] neon-text-lime font-black text-xs active:scale-95 transition-transform">
+              {shared ? "✓ SHARED" : "📲 SHARE"}
+            </button>
             <button onClick={() => setShowClip(true)} disabled={!clipFrames.length}
               className="px-4 py-4 rounded-full bg-black border-2 border-[var(--neon-cyan)] neon-text-cyan font-black text-xs disabled:opacity-50">
               📹 CLIP
@@ -150,6 +311,33 @@ function Index() {
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-between p-4 py-4 overflow-hidden relative">
+      {/* mute toggle (persisted) */}
+      <button onClick={() => setMuted(audioState.toggle())}
+        aria-label={muted ? "Unmute" : "Mute"}
+        className="absolute top-3 left-3 z-20 px-2 py-1 rounded-full bg-black/60 border border-[var(--neon-purple)] text-sm active:scale-95 transition-transform">
+        {muted ? "🔇" : "🔊"}
+      </button>
+
+      {/* account bar */}
+      {auth.ready && (
+        <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
+          {auth.isLoggedIn ? (
+            <>
+              <span className="px-2 py-1 rounded-full bg-black/60 border border-[var(--neon-lime)] text-[10px] font-black neon-text-lime">☁️ SYNC</span>
+              <button onClick={() => auth.signOut()}
+                className="px-2 py-1 rounded-full bg-black/60 border border-[var(--neon-pink)] text-[10px] font-black neon-text-pink active:scale-95 transition-transform">
+                LOGOUT
+              </button>
+            </>
+          ) : (
+            <button onClick={() => setShowAuth(true)}
+              className="px-3 py-1 rounded-full bg-black/60 border border-[var(--neon-cyan)] text-[10px] font-black neon-text-cyan active:scale-95 transition-transform">
+              🔓 LOGIN
+            </button>
+          )}
+        </div>
+      )}
+
       {/* floating brainrot emojis bg */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         {["🚽", "💀", "🗿", "👹", "🥐", "📺", "👽", "🧠"].map((e, i) => (
@@ -200,6 +388,7 @@ function Index() {
             { tab: "skins" as const, label: "Skins", emoji: "🎭" },
             { tab: "shop" as const, label: save.premiumPass ? "Premium" : "Shop", emoji: save.premiumPass ? "👑" : "💰" },
             { tab: "leaderboard" as const, label: "Leaders", emoji: "🏆" },
+            { tab: "achievements" as const, label: "Goals", emoji: "🎯" },
           ].map((b, i) => (
             <button key={i} onClick={() => b.tab && setModal(b.tab)}
               className="p-2 rounded-xl bg-card/90 border-2 border-[var(--neon-purple)] hover:border-[var(--neon-cyan)] hover:scale-105 active:scale-95 transition-all shadow-[0_4px_0_var(--neon-purple)]">
@@ -210,11 +399,46 @@ function Index() {
         </div>
 
         <div className="flex items-center justify-between text-[9px] text-muted-foreground">
-          <span>RUNS {save.totalRuns}</span><span>WASD / JOYSTICK · AUTO ATTACK</span><span>v1.0</span>
+          <span>RUNS {save.totalRuns}</span>
+          <Link to="/privacy" className="underline hover:text-white/80">Privacy</Link>
+          <span>v1.0</span>
         </div>
       </div>
 
       {modal && <Modal save={save} onChange={setSave} onClose={() => setModal(null)} tab={modal} />}
+      {showAuth && <AuthModal auth={auth} onClose={() => setShowAuth(false)} />}
+
+      {/* First-run onboarding — quick, dismissible, shown once */}
+      {showHowTo && (
+        <div className="absolute inset-0 z-50 bg-black/90 backdrop-blur-sm flex items-center justify-center p-4 animate-pop">
+          <div className="w-full max-w-sm rounded-2xl border-4 border-[var(--neon-cyan)] bg-card p-5 text-center shadow-[0_0_50px_var(--neon-cyan)]">
+            <div className="text-6xl mb-2 animate-bounce-hard">💀</div>
+            <h2 className="text-2xl font-black animate-rainbow-text mb-1">HOW TO COOK</h2>
+            <div className="text-xs text-white/60 mb-4">survive the brainrot. it gets worse.</div>
+            <div className="flex flex-col gap-2 text-left text-sm mb-5">
+              <div className="flex items-center gap-3 rounded-xl bg-black/50 border border-white/10 p-2.5">
+                <span className="text-2xl">🕹️</span><span className="font-black text-white">MOVE</span>
+                <span className="ml-auto text-white/60 text-xs">joystick / WASD</span>
+              </div>
+              <div className="flex items-center gap-3 rounded-xl bg-black/50 border border-white/10 p-2.5">
+                <span className="text-2xl">🔫</span><span className="font-black text-white">AUTO-FIRE</span>
+                <span className="ml-auto text-white/60 text-xs">aims for you</span>
+              </div>
+              <div className="flex items-center gap-3 rounded-xl bg-black/50 border border-white/10 p-2.5">
+                <span className="text-2xl">🧠</span><span className="font-black text-white">GRAB XP</span>
+                <span className="ml-auto text-white/60 text-xs">level up · pick upgrades</span>
+              </div>
+              <div className="flex items-center gap-3 rounded-xl bg-black/50 border border-white/10 p-2.5">
+                <span className="text-2xl">👑</span><span className="font-black text-white">SURVIVE BOSSES</span>
+                <span className="ml-auto text-white/60 text-xs">every 90s</span>
+              </div>
+            </div>
+            <button onClick={dismissHowTo} className="chaos-btn w-full py-4 text-lg active:[&]:chaos-btn-active">
+              LET'S COOK 🔥
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

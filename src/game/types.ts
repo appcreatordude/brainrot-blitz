@@ -49,6 +49,8 @@ export interface SaveData {
   playerName: string;
   claimedPassTiers: number[];
   premiumPass: boolean;
+  unlockedAchievements: string[];
+  totalKills: number;
 }
 
 export const defaultStats = (): PlayerStats => ({
@@ -82,4 +84,6 @@ export const defaultSave = (): SaveData => ({
   playerName: "",
   claimedPassTiers: [],
   premiumPass: false,
+  unlockedAchievements: [],
+  totalKills: 0,
 });

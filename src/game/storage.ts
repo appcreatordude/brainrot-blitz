@@ -7,7 +7,15 @@ export function loadSave(): SaveData {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return defaultSave();
-    return { ...defaultSave(), ...JSON.parse(raw) };
+    const merged = { ...defaultSave(), ...JSON.parse(raw) } as SaveData;
+    // Defensiv gegen korrupte/alte Saves: Array-Felder erzwingen, sonst crashen .sort/.map.
+    if (!Array.isArray(merged.leaderboard)) merged.leaderboard = [];
+    if (!Array.isArray(merged.ownedSkins) || merged.ownedSkins.length === 0) merged.ownedSkins = ["default"];
+    if (!Array.isArray(merged.unlockedItems)) merged.unlockedItems = [];
+    if (!Array.isArray(merged.claimedPassTiers)) merged.claimedPassTiers = [];
+    if (!Array.isArray(merged.unlockedAchievements)) merged.unlockedAchievements = [];
+    if (typeof merged.totalKills !== "number" || !Number.isFinite(merged.totalKills)) merged.totalKills = 0;
+    return merged;
   } catch { return defaultSave(); }
 }
 

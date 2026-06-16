@@ -1,7 +1,31 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "tanstack-start-app",
+  "name": "brainrot-blitz",
   "compatibility_date": "2025-09-24",
   "compatibility_flags": ["nodejs_compat"],
-  "main": "src/server.ts",
+
+  // Build-Output von `vite build` (TanStack Start): Server-Bundle + Client-Assets.
+  // ⚠️ NICHT src/server.ts als main verwenden — der Vite-Build inlined das virtuelle
+  //    Modul @tanstack/react-start/server-entry, das wrangler allein nicht auflösen kann.
+  "main": "dist/server/server.js",
+  "assets": {
+    "directory": "dist/client"
+  },
+
+  // ÖFFENTLICHE Konfiguration gehört HIERHER (übersteht jeden Deploy):
+  // SUPABASE_URL + PUBLISHABLE_KEY sind by design öffentlich — sie stecken
+  // bereits im Client-Bundle, das jeder Browser lädt. KEINE Secrets!
+  "vars": {
+    "SUPABASE_URL": "https://vfyuefhprmlzbhfboaqt.supabase.co",
+    "SUPABASE_PUBLISHABLE_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZmeXVlZmhwcm1semJoZmJvYXF0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE1MjEzMzYsImV4cCI6MjA5NzA5NzMzNn0.nN3MO9Cs_HaSYI1Yq7wVyijViDIuYXjpAxqRljpavLQ"
+  },
+
+  // ECHTE Secrets werden NIE hier eingetragen, sondern im Cloudflare-Dashboard
+  // unter Settings → Variables and Secrets als Typ "Secret" (verschlüsselt):
+  //   SUPABASE_SERVICE_ROLE_KEY
+  "keep_vars": true,
+
+  "observability": {
+    "enabled": true
+  }
 }

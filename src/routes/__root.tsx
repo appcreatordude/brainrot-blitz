@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   Outlet,
@@ -71,21 +72,42 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   head: () => ({
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Lovable App" },
-      { name: "description", content: "Lovable Generated Project" },
-      { name: "author", content: "Lovable" },
-      { property: "og:title", content: "Lovable App" },
-      { property: "og:description", content: "Lovable Generated Project" },
+      {
+        name: "viewport",
+        content:
+          "width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no",
+      },
+      { title: "Brainrot Bossfight 💀 Skibidi Survivor" },
+      {
+        name: "description",
+        content:
+          "Survive endless waves of cursed meme enemies — Sigma Refrigerators, Ohio Beasts & Skibidi Microwaves. Cooked.",
+      },
+      { name: "theme-color", content: "#0a0a10" },
+      { name: "mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
+      { name: "apple-mobile-web-app-title", content: "Brainrot Bossfight" },
+      { property: "og:title", content: "Brainrot Bossfight 💀 Skibidi Survivor" },
+      {
+        property: "og:description",
+        content: "Survive endless waves of cursed meme enemies. You will get cooked.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
-      { name: "twitter:site", content: "@Lovable" },
     ],
     links: [
-      {
-        rel: "stylesheet",
-        href: appCss,
-      },
+      { rel: "stylesheet", href: appCss },
+      { rel: "manifest", href: "/manifest.json" },
+      { rel: "icon", type: "image/png", sizes: "192x192", href: "/icons/icon-192.png" },
+      { rel: "apple-touch-icon", href: "/icons/icon-192.png" },
+    ],
+    scripts: [
+      // SW früh registrieren (nur Production) — vor React-Hydration, damit
+      // PWABuilder/Lighthouse den aktiven Service Worker zuverlässig erkennen.
+      ...(import.meta.env.PROD
+        ? [{ children: "if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js').catch(function(){})}" }]
+        : []),
     ],
   }),
   shellComponent: RootShell,
@@ -110,6 +132,16 @@ function RootShell({ children }: { children: React.ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+
+  // Service Worker registrieren (nur im Browser, nur Production-Build).
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!("serviceWorker" in navigator)) return;
+    if (!import.meta.env.PROD) return;
+    navigator.serviceWorker.register("/sw.js").catch((err) => {
+      console.warn("[sw] registration failed:", err);
+    });
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>

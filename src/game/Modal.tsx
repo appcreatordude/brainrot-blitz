@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import { SKINS, RARITY_COLOR } from "./data";
 import type { SaveData, Rarity } from "./types";
+import { ACHIEVEMENTS } from "./achievements";
 import { sfx } from "./audio";
+import { fetchLeaderboard, type LeaderboardRow } from "@/integrations/supabase/cloudSave";
 
 interface Props {
   save: SaveData;
   onChange: (s: SaveData) => void;
   onClose: () => void;
-  tab: "shop" | "skins" | "lootbox" | "battlepass" | "daily" | "leaderboard";
+  tab: "shop" | "skins" | "lootbox" | "battlepass" | "daily" | "leaderboard" | "achievements";
 }
 
 const MEDALS = ["🥇", "🥈", "🥉"];
@@ -36,6 +38,17 @@ const PASS_TIERS = Array.from({ length: 10 }, (_, i) => ({
 export function Modal({ save, onChange, onClose, tab }: Props) {
   const [pulling, setPulling] = useState<typeof LOOTBOX_PULLS[number] | null>(null);
   const [pullAnim, setPullAnim] = useState(false);
+  const [lbView, setLbView] = useState<"online" | "local">("online");
+  const [online, setOnline] = useState<LeaderboardRow[] | null>(null);
+  const [onlineLoading, setOnlineLoading] = useState(false);
+
+  useEffect(() => {
+    if (tab !== "leaderboard" || lbView !== "online" || online !== null) return;
+    setOnlineLoading(true);
+    fetchLeaderboard()
+      .then(setOnline)
+      .finally(() => setOnlineLoading(false));
+  }, [tab, lbView, online]);
 
   const buySkin = (id: string, price: number) => {
     if (save.ownedSkins.includes(id)) {
@@ -158,8 +171,8 @@ export function Modal({ save, onChange, onClose, tab }: Props) {
                 <div className="text-5xl">👑</div>
                 <div className="flex-1">
                   <div className="text-[10px] font-black tracking-widest neon-text-yellow">PREMIUM PASS</div>
-                  <div className="text-lg font-black">NO ADS. BETTER DROPS.</div>
-                  <div className="mt-1 text-xs text-muted-foreground">Removes ad placements and unlocks a 5% Glitch Relic drop with a chance for the exclusive King of Ohio skin.</div>
+                  <div className="text-lg font-black">BETTER DROPS. EXCLUSIVE SKIN.</div>
+                  <div className="mt-1 text-xs text-muted-foreground">Unlocks a 5% Glitch Relic drop and a shot at the exclusive King of Ohio skin.</div>
                 </div>
               </div>
               <button onClick={unlockPremium} disabled={save.premiumPass || save.gems < 120}
@@ -217,7 +230,7 @@ export function Modal({ save, onChange, onClose, tab }: Props) {
           <div className="flex flex-col gap-2">
             <div className={`mb-2 rounded-xl border-2 p-3 ${save.premiumPass ? "border-[var(--neon-yellow)] bg-[var(--legendary)]/15" : "border-border bg-background/50"}`}>
               <div className="flex items-center justify-between">
-                <div><div className="text-xs font-black neon-text-yellow">👑 PREMIUM TRACK</div><div className="text-[10px] text-muted-foreground">Ad-free + special loot chance</div></div>
+                <div><div className="text-xs font-black neon-text-yellow">👑 PREMIUM TRACK</div><div className="text-[10px] text-muted-foreground">Better loot + special drop chance</div></div>
                 <button onClick={unlockPremium} disabled={save.premiumPass || save.gems < 120} className="chaos-btn px-3 py-2 text-[10px] disabled:opacity-50">
                   {save.premiumPass ? "ACTIVE" : "💎 120"}
                 </button>
@@ -272,26 +285,92 @@ export function Modal({ save, onChange, onClose, tab }: Props) {
 
         {tab === "leaderboard" && (
           <div className="flex flex-col gap-2">
-            <div className="text-center text-xs text-white/60 mb-1">top 10 cooked goons of all time 💀</div>
-            {save.leaderboard.length === 0 && (
-              <div className="text-center text-white/50 py-8">no runs yet — go get cooked</div>
-            )}
-            {save.leaderboard.slice(0, 10).map((e, i) => {
-              const isYou = e.name === save.playerName;
-              return (
-                <div key={i}
-                  className={`flex items-center gap-3 p-2 rounded-lg border-2 ${isYou ? "border-[var(--neon-lime)] bg-[var(--neon-lime)]/10" : "border-white/10 bg-black/40"}`}>
-                  <div className="text-xl w-8 text-center font-black">
-                    {MEDALS[i] ?? <span className="text-white/60 text-sm">#{i + 1}</span>}
-                  </div>
-                  <div className="text-3xl">{e.skin}</div>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm font-black text-white truncate">
-                      {e.name} {isYou && <span className="text-[10px] neon-text-lime">(YOU)</span>}
+            <div className="flex gap-2 mb-1">
+              <button onClick={() => setLbView("online")}
+                className={`flex-1 py-1.5 rounded-full text-xs font-black border-2 transition-colors ${lbView === "online" ? "border-[var(--neon-cyan)] neon-text-cyan bg-[var(--neon-cyan)]/10" : "border-white/10 text-white/50"}`}>
+                🌍 ONLINE
+              </button>
+              <button onClick={() => setLbView("local")}
+                className={`flex-1 py-1.5 rounded-full text-xs font-black border-2 transition-colors ${lbView === "local" ? "border-[var(--neon-lime)] neon-text-lime bg-[var(--neon-lime)]/10" : "border-white/10 text-white/50"}`}>
+                📱 LOKAL
+              </button>
+            </div>
+
+            {lbView === "online" && (
+              <>
+                <div className="text-center text-xs text-white/60 mb-1">global top goons 💀 (highscore)</div>
+                {onlineLoading && <div className="text-center text-white/50 py-8 animate-pulse">lade bestenliste…</div>}
+                {!onlineLoading && online && online.length === 0 && (
+                  <div className="text-center text-white/50 py-8">noch keine online-scores — sei der/die erste 🔥</div>
+                )}
+                {!onlineLoading && online && online.map((e, i) => {
+                  const isYou = e.username === save.playerName;
+                  return (
+                    <div key={i}
+                      className={`flex items-center gap-3 p-2 rounded-lg border-2 ${isYou ? "border-[var(--neon-cyan)] bg-[var(--neon-cyan)]/10" : "border-white/10 bg-black/40"}`}>
+                      <div className="text-xl w-8 text-center font-black">
+                        {MEDALS[i] ?? <span className="text-white/60 text-sm">#{i + 1}</span>}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm font-black text-white truncate">
+                          {e.username} {isYou && <span className="text-[10px] neon-text-cyan">(YOU)</span>}
+                        </div>
+                      </div>
+                      <div className="text-lg font-black neon-text-yellow">{e.high_score}</div>
                     </div>
-                    <div className="text-[10px] text-white/60">💀 {e.kills} · ⏱ {e.time}s</div>
+                  );
+                })}
+              </>
+            )}
+
+            {lbView === "local" && (
+              <>
+                <div className="text-center text-xs text-white/60 mb-1">top 10 cooked goons on this device 💀</div>
+                {save.leaderboard.length === 0 && (
+                  <div className="text-center text-white/50 py-8">no runs yet — go get cooked</div>
+                )}
+                {save.leaderboard.slice(0, 10).map((e, i) => {
+                  const isYou = e.name === save.playerName;
+                  return (
+                    <div key={i}
+                      className={`flex items-center gap-3 p-2 rounded-lg border-2 ${isYou ? "border-[var(--neon-lime)] bg-[var(--neon-lime)]/10" : "border-white/10 bg-black/40"}`}>
+                      <div className="text-xl w-8 text-center font-black">
+                        {MEDALS[i] ?? <span className="text-white/60 text-sm">#{i + 1}</span>}
+                      </div>
+                      <div className="text-3xl">{e.skin}</div>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm font-black text-white truncate">
+                          {e.name} {isYou && <span className="text-[10px] neon-text-lime">(YOU)</span>}
+                        </div>
+                        <div className="text-[10px] text-white/60">💀 {e.kills} · ⏱ {e.time}s</div>
+                      </div>
+                      <div className="text-lg font-black neon-text-yellow">{e.score}</div>
+                    </div>
+                  );
+                })}
+              </>
+            )}
+          </div>
+        )}
+
+        {tab === "achievements" && (
+          <div className="flex flex-col gap-2">
+            <div className="text-center text-xs text-white/60 mb-1">
+              {save.unlockedAchievements?.length ?? 0} / {ACHIEVEMENTS.length} unlocked · complete goals to earn 💎
+            </div>
+            {ACHIEVEMENTS.map((a) => {
+              const done = save.unlockedAchievements?.includes(a.id);
+              return (
+                <div key={a.id}
+                  className={`flex items-center gap-3 p-2.5 rounded-lg border-2 ${done ? "border-[var(--neon-lime)] bg-[var(--neon-lime)]/10" : "border-white/10 bg-black/40 opacity-75"}`}>
+                  <span className="text-3xl">{done ? a.emoji : "🔒"}</span>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-black text-white truncate">{a.name}</div>
+                    <div className="text-[10px] text-white/60">{a.desc}</div>
                   </div>
-                  <div className="text-lg font-black neon-text-yellow">{e.score}</div>
+                  <div className="text-[11px] font-black whitespace-nowrap" style={{ color: done ? "var(--neon-lime)" : "var(--neon-yellow)" }}>
+                    {done ? "✓" : `${a.gems ? `💎${a.gems}` : ""}${a.coins ? ` 🪙${a.coins}` : ""}`}
+                  </div>
                 </div>
               );
             })}

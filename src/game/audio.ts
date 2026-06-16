@@ -1,10 +1,36 @@
 // Tiny WebAudio sound effects — no asset loading.
 let ctx: AudioContext | null = null;
-const getCtx = () => {
+let muted = false;
+if (typeof window !== "undefined") {
+  try { muted = localStorage.getItem("brainrot-muted") === "1"; } catch {}
+}
+
+/** Creates/resumes the shared AudioContext regardless of mute. Used by music.ts. */
+export function ensureCtx(): AudioContext | null {
   if (typeof window === "undefined") return null;
   if (!ctx) ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
+  // Mobile/Safari start the context suspended until a user gesture — resume it.
+  if (ctx.state === "suspended") void ctx.resume();
   return ctx;
+}
+
+const getCtx = () => (muted ? null : ensureCtx());
+
+/** Global mute state (persisted). When muted, getCtx() returns null → all sfx no-op. */
+export const audioState = {
+  get muted() { return muted; },
+  toggle() {
+    muted = !muted;
+    try { localStorage.setItem("brainrot-muted", muted ? "1" : "0"); } catch {}
+    return muted;
+  },
 };
+
+/** Haptic feedback for key moments (Android/Chrome). Silenced together with audio (mute = "quiet mode"). */
+export function haptic(pattern: number | number[]) {
+  if (muted || typeof navigator === "undefined") return;
+  try { navigator.vibrate?.(pattern); } catch { /* unsupported */ }
+}
 
 export const sfx = {
   shoot() {

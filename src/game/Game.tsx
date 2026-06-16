@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { ENEMIES, UPGRADES, CHAOS_EVENTS, RARITY_COLOR, type EnemyDef, type EnemyBehavior } from "./data";
 import { defaultStats, type PlayerStats, type Upgrade, type SaveData } from "./types";
-import { sfx } from "./audio";
+import { sfx, audioState, haptic } from "./audio";
 
 interface Vec { x: number; y: number; }
 interface Enemy {
@@ -22,10 +22,15 @@ interface FloatText { pos: Vec; text: string; life: number; maxLife?: number; co
 
 interface Props {
   save: SaveData;
-  onEnd: (score: number, coins: number, time: number, kills: number) => void;
+  onEnd: (score: number, coins: number, time: number, kills: number, gemsEarned: number) => void;
   onClip: (frames: string[]) => void;
   skin: string;
+  gems: number;
+  /** Attempt to spend gems for a revive; returns true if the player could afford it. */
+  onSpendGems: (n: number) => boolean;
 }
+
+const REVIVE_COST = 25;
 
 const CANVAS_W = 800;
 const CANVAS_H = 1200;
@@ -46,7 +51,72 @@ const colorWithAlpha = (color: string, alpha: number) => {
   return `rgba(${r},${g},${b},${alpha})`;
 };
 
-export function Game({ save, onEnd, onClip, skin }: Props) {
+// Pre-rendered radial-glow sprites, cached per (color,radius). Building a fresh
+// gradient for every enemy every frame was the single biggest GC/CPU cost on
+// mobile (up to ~30 createRadialGradient calls/frame). drawImage of a cached
+// canvas is dramatically cheaper and pixel-identical. Enemy colors/sizes are
+// fixed per type → only ~11 unique sprites are ever created.
+const glowCache = new Map<string, HTMLCanvasElement>();
+function getGlowSprite(color: string, radius: number): HTMLCanvasElement | null {
+  if (typeof document === "undefined") return null;
+  const r = Math.max(1, Math.ceil(radius));
+  const key = color + "|" + r;
+  let cv = glowCache.get(key);
+  if (!cv) {
+    cv = document.createElement("canvas");
+    cv.width = r * 2;
+    cv.height = r * 2;
+    const c = cv.getContext("2d");
+    if (!c) return null;
+    const grad = c.createRadialGradient(r, r, 4, r, r, r);
+    grad.addColorStop(0, colorWithAlpha(color, 0.9));
+    grad.addColorStop(0.6, colorWithAlpha(color, 0.45));
+    grad.addColorStop(1, "rgba(0,0,0,0)");
+    c.fillStyle = grad;
+    c.beginPath();
+    c.arc(r, r, r, 0, Math.PI * 2);
+    c.fill();
+    glowCache.set(key, cv);
+  }
+  return cv;
+}
+
+// Pre-rendered emoji sprites (outline + optional colored glow baked in), cached
+// per (emoji,size,glow). Drawing emoji text with ctx.shadowBlur every frame for
+// up to 30 enemies + 80 bullets + 60 enemy-bullets was the main cause of the
+// boss-fight slowdown — shadowBlur on text is one of the most expensive canvas
+// ops. drawImage of a cached sprite is an order of magnitude cheaper.
+const emojiCache = new Map<string, HTMLCanvasElement>();
+function getEmojiSprite(emoji: string, fontSize: number, glowColor?: string): HTMLCanvasElement | null {
+  if (typeof document === "undefined") return null;
+  const fs = Math.max(8, Math.round(fontSize));
+  const key = emoji + "|" + fs + "|" + (glowColor ?? "");
+  let cv = emojiCache.get(key);
+  if (!cv) {
+    const blur = glowColor ? Math.min(30, Math.round(fs * 0.22)) : 0;
+    const pad = blur + Math.ceil(fs * 0.12) + 4;
+    const dim = fs + pad * 2;
+    cv = document.createElement("canvas");
+    cv.width = dim;
+    cv.height = dim;
+    const c = cv.getContext("2d");
+    if (!c) return null;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.font = `${fs}px sans-serif`;
+    const cx = dim / 2, cy = dim / 2;
+    if (glowColor) { c.shadowBlur = blur; c.shadowColor = glowColor; }
+    c.lineWidth = Math.max(3, fs * 0.09);
+    c.strokeStyle = "rgba(0,0,0,0.95)";
+    c.strokeText(emoji, cx, cy);
+    c.shadowBlur = 0;
+    c.fillText(emoji, cx, cy);
+    emojiCache.set(key, cv);
+  }
+  return cv;
+}
+
+export function Game({ save, onEnd, onClip, skin, gems, onSpendGems }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const minimapRef = useRef<HTMLCanvasElement>(null);
   const [paused, setPaused] = useState(false);
@@ -55,6 +125,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
   const [chaosBanner, setChaosBanner] = useState<string | null>(null);
   const [screenShake, setScreenShake] = useState(0);
   const [rainbowMode, setRainbowMode] = useState(false);
+  const [muted, setMuted] = useState(() => audioState.muted);
 
   // Mutable game state in refs so we don't re-render every frame
   const state = useRef({
@@ -81,6 +152,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
     chaosLevel: 0,
     bossTimer: 90, // first boss at 90s
     bossesKilled: 0,
+    revivesUsed: 0, // gem revives spent this run (cap enforced below)
     regenAcc: 0,
     iframes: 0,
     hitFlash: 0,
@@ -98,9 +170,67 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
     lastXpGained: 0,
     lastXpAt: -10,
     bossActive: false,
+    enemyCap: 30, // dynamic: lowered while a boss is active so the screen stays readable + fast
     fpsAvg: 60,
     perfScale: 1, // 1 = full quality, 0.5 = low quality
   });
+
+  // Stable refs for props the render loop reads, so the RAF effect can run ONCE
+  // for the whole game instead of tearing down whenever the parent re-renders
+  // (onEnd is an inline closure → new identity every parent render).
+  const onEndRef = useRef(onEnd);
+  const onClipRef = useRef(onClip);
+  const skinRef = useRef(skin);
+  const gemsRef = useRef(gems);
+  const onSpendGemsRef = useRef(onSpendGems);
+  onEndRef.current = onEnd;
+  onClipRef.current = onClip;
+  skinRef.current = skin;
+  gemsRef.current = gems;
+  onSpendGemsRef.current = onSpendGems;
+
+  // Revive / continue flow (gem monetization + retention).
+  const [reviveOpen, setReviveOpen] = useState(false);
+  const [reviveCountdown, setReviveCountdown] = useState(6);
+
+  const finishRun = useCallback(() => {
+    const s = state.current;
+    onClipRef.current(s.clipFrames);
+    onEndRef.current(Math.floor(s.time) * 10 + s.kills * 5 + s.bossesKilled * 200, s.coins, Math.floor(s.time), s.kills, s.bossesKilled * 2);
+  }, []);
+
+  const doRevive = useCallback(() => {
+    if (!onSpendGemsRef.current(REVIVE_COST)) return;
+    const s = state.current;
+    s.revivesUsed++;
+    s.alive = true;
+    s.stats.hp = s.stats.maxHp;
+    s.iframes = 3; // grace period so you don't instantly die again
+    s.enemies = s.enemies.filter(e => e.isBoss); // clear trash mobs, keep the boss
+    s.enemyBullets = [];
+    s.combo = 0;
+    haptic(50);
+    setReviveOpen(false);
+    setPaused(false);
+  }, []);
+
+  const declineRevive = useCallback(() => {
+    setReviveOpen(false);
+    finishRun();
+  }, [finishRun]);
+
+  // Auto-decline the revive offer after the countdown elapses.
+  useEffect(() => {
+    if (!reviveOpen) return;
+    setReviveCountdown(6);
+    const iv = window.setInterval(() => {
+      setReviveCountdown(c => {
+        if (c <= 1) { clearInterval(iv); declineRevive(); return 0; }
+        return c - 1;
+      });
+    }, 1000);
+    return () => clearInterval(iv);
+  }, [reviveOpen, declineRevive]);
 
   // Perf caps (mobile-friendly)
   const MAX_ENEMIES = 30;
@@ -126,6 +256,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
     }
     setLevelUpChoices(picks);
     sfx.levelUp();
+    haptic(30);
   }, []);
 
   const pickUpgrade = (u: Upgrade) => {
@@ -143,6 +274,14 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
     window.addEventListener("keydown", dn);
     window.addEventListener("keyup", up);
     return () => { window.removeEventListener("keydown", dn); window.removeEventListener("keyup", up); };
+  }, []);
+
+  // Auto-pause when the tab/app goes to the background (mobile: screen off, app
+  // switch, incoming call). Prevents "I died while not even looking" frustration.
+  useEffect(() => {
+    const onVis = () => { if (document.hidden) setPaused(true); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
 
   // main loop
@@ -199,7 +338,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
     const spawnEnemy = (type: EnemyDef) => {
       const isBoss = type.behavior === "boss";
       // ENEMY CAP — recycle oldest non-boss when full
-      if (s.enemies.length >= MAX_ENEMIES) {
+      if (s.enemies.length >= s.enemyCap) {
         if (isBoss) {
           // make room for boss by killing the oldest non-boss
           const idx = s.enemies.findIndex(e => !e.isBoss);
@@ -278,6 +417,8 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         // BOSS_MODE flag — true while any boss is alive
         s.bossActive = false;
         for (const e of s.enemies) { if (e.isBoss) { s.bossActive = true; break; } }
+        // Fewer enemies while a boss is on screen → smoother, less visual noise, focus on the boss.
+        s.enemyCap = s.bossActive ? 14 : MAX_ENEMIES;
 
         s.chaosTimer += dt;
         if (s.chaosTimer >= 20) {
@@ -316,7 +457,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
           if (s.bossActive) interval *= 3.5;          // ~25-30% spawn rate during boss
           if (s.perfScale < 0.8) interval *= 1.6;     // back off when FPS sags
           s.spawnTimer = interval;
-          if (s.enemies.length < MAX_ENEMIES) {
+          if (s.enemies.length < s.enemyCap) {
             const pool = ENEMIES.filter(e => e.behavior !== "boss");
             const maxIdx = Math.min(pool.length, 2 + Math.floor(t / 30));
             const pick = pool[Math.floor(Math.random() * maxIdx)];
@@ -396,11 +537,14 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
           if (s.stats.hp <= 0 && s.alive) {
             s.alive = false;
             sfx.death();
+            haptic(120);
             setScreenShake(30);
-            setTimeout(() => {
-              onClip(s.clipFrames);
-              onEnd(Math.floor(s.time) * 10 + s.kills * 5 + s.bossesKilled * 200, s.coins, Math.floor(s.time), s.kills);
-            }, 800);
+            // Offer a one-time gem revive if affordable; otherwise end the run.
+            if (s.revivesUsed < 1 && gemsRef.current >= REVIVE_COST) {
+              setTimeout(() => { if (!state.current.alive) setReviveOpen(true); }, 600);
+            } else {
+              setTimeout(() => finishRun(), 800);
+            }
           }
         };
 
@@ -553,7 +697,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
             const comboMultiplier = s.combo >= 30 ? 3 : s.combo >= 15 ? 2 : s.combo >= 5 ? 1.5 : 1;
             s.coins += Math.ceil((1 + (e.id === "ohio" ? 5 : 0) + (e.isBoss ? 50 : 0)) * comboMultiplier);
             if (e.isBoss) {
-              s.bossesKilled++; setScreenShake(25);
+              s.bossesKilled++; setScreenShake(25); haptic([0, 40, 30, 40]);
               s.floats.push({ pos: { x: e.pos.x, y: e.pos.y - 60 }, text: `WAVE ${s.wave} CLEARED · +${s.waveXp} XP`, life: 2.2, color: "#5feaff", size: 32 });
               s.wave++;
               s.waveXp = 0;
@@ -578,7 +722,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
                 vx: Math.cos(a) * sp,
                 vy: Math.sin(a) * sp,
                 rot: (Math.random() - 0.5) * 8,
-              } as any);
+              });
             }
             // big center word
             if (s.floats.length < MAX_FLOATS) s.floats.push({
@@ -586,7 +730,7 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
               text: e.isBoss ? "BOSS COOKED!!" : SPLAT_WORDS[Math.floor(Math.random() * SPLAT_WORDS.length)],
               life: e.isBoss ? 1.6 : 0.9, color: e.isBoss ? "#ffd35f" : "#ff5fa0", size: e.isBoss ? 44 : 30,
               vx: 0, vy: -60, rot: (Math.random() - 0.5) * 0.6,
-            } as any);
+            });
             sfx.hit();
             const dropCount = e.isBoss ? 20 : e.id === "ohio" ? 4 : e.id === "microwave" ? 2 : 1;
             for (let k = 0; k < dropCount; k++) {
@@ -603,6 +747,13 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
           }
         }
         s.enemies = stillAlive;
+
+        // Trim down to the active cap (e.g. a boss just arrived) — drop oldest non-boss.
+        while (s.enemies.length > s.enemyCap) {
+          const idx = s.enemies.findIndex(en => !en.isBoss);
+          if (idx < 0) break;
+          s.enemies.splice(idx, 1);
+        }
 
         // Hard caps — drop oldest if anything got over budget
         if (s.bullets.length > MAX_BULLETS) s.bullets.splice(0, s.bullets.length - MAX_BULLETS);
@@ -958,33 +1109,24 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
       // enemies — beefy glow + outlined emoji for visibility
       for (const e of s.enemies) {
         if (e.pos.x < viewL - e.size * 2 || e.pos.x > viewR + e.size * 2 || e.pos.y < viewT - e.size * 2 || e.pos.y > viewB + e.size * 2) continue;
-        const auraR = e.size * 1.45;
-        const aGrad = ctx.createRadialGradient(e.pos.x, e.pos.y, 4, e.pos.x, e.pos.y, auraR);
-        aGrad.addColorStop(0, colorWithAlpha(e.color, 0.9));
-        aGrad.addColorStop(0.6, colorWithAlpha(e.color, 0.45));
-        aGrad.addColorStop(1, "rgba(0,0,0,0)");
-        ctx.fillStyle = aGrad;
-        ctx.beginPath(); ctx.arc(e.pos.x, e.pos.y, auraR, 0, Math.PI * 2); ctx.fill();
+        const glow = getGlowSprite(e.color, e.size * 1.45);
+        if (glow) ctx.drawImage(glow, e.pos.x - glow.width / 2, e.pos.y - glow.height / 2);
         ctx.strokeStyle = e.color; ctx.lineWidth = 7;
         ctx.beginPath(); ctx.arc(e.pos.x, e.pos.y, e.size * 0.86, 0, Math.PI * 2); ctx.stroke();
         ctx.fillStyle = "rgba(0,0,0,0.82)";
         ctx.beginPath(); ctx.arc(e.pos.x, e.pos.y, e.size * 0.7, 0, Math.PI * 2); ctx.fill();
         ctx.strokeStyle = "rgba(255,255,255,0.92)"; ctx.lineWidth = 3;
         ctx.beginPath(); ctx.arc(e.pos.x, e.pos.y, e.size * 0.72, 0, Math.PI * 2); ctx.stroke();
-        ctx.save();
-        ctx.shadowBlur = 26; ctx.shadowColor = e.color;
-        ctx.font = `${Math.floor(e.size * 1.55)}px sans-serif`;
-        ctx.lineWidth = 7; ctx.strokeStyle = "rgba(0,0,0,0.95)";
-        ctx.strokeText(e.emoji, e.pos.x, e.pos.y);
-        ctx.fillText(e.emoji, e.pos.x, e.pos.y);
-        // hit flash overlay
-        if (e.flash > 0) {
-          ctx.globalAlpha = e.flash;
-          ctx.fillStyle = "#fff";
-          ctx.fillText(e.emoji, e.pos.x, e.pos.y);
-          ctx.globalAlpha = 1;
+        const eSpr = getEmojiSprite(e.emoji, Math.floor(e.size * 1.55), e.color);
+        if (eSpr) {
+          ctx.drawImage(eSpr, e.pos.x - eSpr.width / 2, e.pos.y - eSpr.height / 2);
+          // hit flash overlay — redraw sprite brighter
+          if (e.flash > 0) {
+            ctx.globalAlpha = e.flash;
+            ctx.drawImage(eSpr, e.pos.x - eSpr.width / 2, e.pos.y - eSpr.height / 2);
+            ctx.globalAlpha = 1;
+          }
         }
-        ctx.restore();
         // boss crown
         if (e.isBoss) {
           ctx.font = "44px sans-serif";
@@ -998,44 +1140,30 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         ctx.strokeRect(e.pos.x - w / 2, e.pos.y - e.size, w, e.isBoss ? 8 : 5);
       }
 
-      // enemy bullets
-      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      // enemy bullets — cached glow sprites, rotated
       for (const b of s.enemyBullets) {
         if (b.pos.x < viewL - 30 || b.pos.x > viewR + 30 || b.pos.y < viewT - 30 || b.pos.y > viewB + 30) continue;
+        const spr = getEmojiSprite(b.emoji, 22, "#ff5fa0");
+        if (!spr) continue;
         ctx.save();
-        ctx.shadowBlur = 16; ctx.shadowColor = "#ff5fa0";
-        ctx.fillStyle = "rgba(255,95,160,0.4)";
-        ctx.beginPath(); ctx.arc(b.pos.x, b.pos.y, 14, 0, Math.PI * 2); ctx.fill();
         ctx.translate(b.pos.x, b.pos.y);
         ctx.rotate(b.rot + s.time * 6);
-        ctx.font = "22px sans-serif";
-        ctx.lineWidth = 4; ctx.strokeStyle = "rgba(0,0,0,0.95)";
-        ctx.strokeText(b.emoji, 0, 0);
-        ctx.fillStyle = "#fff";
-        ctx.fillText(b.emoji, 0, 0);
+        ctx.drawImage(spr, -spr.width / 2, -spr.height / 2);
         ctx.restore();
       }
 
       // orbiters (spinning toilets/halos around player)
       if (s.stats.orbiters > 0) {
         const radius = 90;
-        const orbEmoji = "🚽";
-        for (let i = 0; i < s.stats.orbiters; i++) {
+        const orbSpr = getEmojiSprite("🚽", 30, "#5feaff");
+        for (let i = 0; orbSpr && i < s.stats.orbiters; i++) {
           const a = s.time * 2.2 + (i / s.stats.orbiters) * Math.PI * 2;
           const ox = s.player.pos.x + Math.cos(a) * radius;
           const oy = s.player.pos.y + Math.sin(a) * radius;
           ctx.save();
-          ctx.shadowBlur = 18; ctx.shadowColor = "#5feaff";
-          ctx.fillStyle = "rgba(95,234,255,0.35)";
-          ctx.beginPath(); ctx.arc(ox, oy, 16, 0, Math.PI * 2); ctx.fill();
           ctx.translate(ox, oy);
           ctx.rotate(s.time * 8);
-          ctx.font = "30px sans-serif";
-          ctx.lineWidth = 5; ctx.strokeStyle = "rgba(0,0,0,0.95)";
-          ctx.textAlign = "center"; ctx.textBaseline = "middle";
-          ctx.strokeText(orbEmoji, 0, 0);
-          ctx.fillStyle = "#fff";
-          ctx.fillText(orbEmoji, 0, 0);
+          ctx.drawImage(orbSpr, -orbSpr.width / 2, -orbSpr.height / 2);
           ctx.restore();
         }
       }
@@ -1053,21 +1181,15 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
           ctx.beginPath(); ctx.arc(t.x, t.y, 3 + a * 4, 0, Math.PI * 2); ctx.fill();
         }
         ctx.globalAlpha = 1;
-        // glow halo
-        ctx.shadowBlur = 18; ctx.shadowColor = b.color;
-        ctx.fillStyle = colorWithAlpha(b.color, 0.35);
-        ctx.beginPath(); ctx.arc(b.pos.x, b.pos.y, b.crit ? 18 : 13, 0, Math.PI * 2); ctx.fill();
-        // spinning emoji
-        ctx.save();
-        ctx.translate(b.pos.x, b.pos.y);
-        ctx.rotate(b.rot);
-        ctx.font = `${b.crit ? 30 : 22}px sans-serif`;
-        ctx.shadowBlur = 14; ctx.shadowColor = b.color;
-        ctx.lineWidth = 4; ctx.strokeStyle = "rgba(0,0,0,0.95)";
-        ctx.strokeText(b.emoji, 0, 0);
-        ctx.fillStyle = "#fff";
-        ctx.fillText(b.emoji, 0, 0);
-        ctx.restore();
+        // spinning emoji (cached glow sprite)
+        const bSpr = getEmojiSprite(b.emoji, b.crit ? 30 : 22, b.color);
+        if (bSpr) {
+          ctx.save();
+          ctx.translate(b.pos.x, b.pos.y);
+          ctx.rotate(b.rot);
+          ctx.drawImage(bSpr, -bSpr.width / 2, -bSpr.height / 2);
+          ctx.restore();
+        }
       }
       ctx.shadowBlur = 0;
 
@@ -1092,8 +1214,8 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         ctx.textAlign = "center"; ctx.textBaseline = "middle";
         ctx.fillStyle = "#fff";
         ctx.lineWidth = 8; ctx.strokeStyle = "rgba(0,0,0,0.96)";
-        ctx.strokeText(skin, px, py);
-        ctx.fillText(skin, px, py);
+        ctx.strokeText(skinRef.current, px, py);
+        ctx.fillText(skinRef.current, px, py);
         ctx.restore();
       }
       ctx.shadowBlur = 0;
@@ -1183,7 +1305,9 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [onEnd, onClip, showLevelUp, skin]);
+    // Runs ONCE per game (showLevelUp is a stable useCallback). onEnd/onClip/skin
+    // are read via refs above, so the loop never tears down mid-game.
+  }, [showLevelUp]);
 
   // shake decay
   useEffect(() => {
@@ -1241,70 +1365,76 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
 
       {/* Top HUD */}
       <div className="absolute top-0 left-0 right-0 p-2 flex flex-col gap-1.5 pointer-events-none z-20 pr-[96px]">
-        {/* HP Bar */}
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-red-600 to-red-400 flex items-center justify-center border-2 border-white/50 shadow-[0_0_10px_rgba(239,68,68,0.9)] shrink-0">
-            <span className="text-base">❤️</span>
-          </div>
-          <div className="flex-1 flex flex-col min-w-0">
-            <div className="flex items-center justify-between leading-none mb-0.5">
-              <span className="text-[10px] font-black text-red-300" style={{ textShadow: "0 0 6px #ef4444" }}>HP</span>
-              <span className="text-[10px] font-black text-white">{Math.floor(hud.hp)} / {Math.floor(hud.maxHp)}</span>
+        {/* Glass status panel: HP + Level/XP */}
+        <div className="rounded-2xl bg-gradient-to-b from-black/60 to-black/25 backdrop-blur-md border border-white/10 px-2.5 py-2 flex flex-col gap-2 shadow-[0_4px_18px_rgba(0,0,0,0.5)]">
+          {/* HP Bar */}
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-rose-500 to-red-700 flex items-center justify-center border border-white/25 shadow-[0_0_12px_rgba(244,63,94,0.7)] shrink-0">
+              <span className="text-base">❤️</span>
             </div>
-            <div className="h-3.5 bg-black/70 rounded-full overflow-hidden border-2 border-red-500/80 shadow-[0_0_8px_rgba(239,68,68,0.8)]">
-              <div className="h-full bg-gradient-to-r from-red-600 via-red-500 to-red-300 transition-all" style={{ width: `${hpPct}%` }} />
-            </div>
-          </div>
-        </div>
-
-        {/* XP Bar */}
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-full flex items-center justify-center border-2 border-white shrink-0"
-            style={{
-              background: "linear-gradient(135deg,#39ff14,#5feaff,#ff2ad4,#fff200,#39ff14)",
-              backgroundSize: "400% 400%",
-              animation: "rainbow 1.5s linear infinite, pulseGlow 0.8s ease-in-out infinite",
-              boxShadow: "0 0 8px #000, 0 0 18px #39ff14, 0 0 36px #5feaff",
-            }}>
-            <span className="text-xs font-black text-white" style={{ textShadow: "0 0 6px #000, 0 0 10px #39ff14" }}>XP</span>
-          </div>
-          <div className="flex-1 flex flex-col min-w-0">
-            <div className="flex items-center justify-between leading-none mb-0.5 gap-2">
-              <span className="text-[11px] font-black" style={{ color: "#39ff14", textShadow: "0 0 6px #000, 0 0 10px #39ff14" }}>LVL {hud.level}</span>
-              <div className="flex items-center gap-1">
-                {hud.lastXpAt > -1.2 && hud.lastXp > 0 && (
-                  <span key={`${hud.lastXpAt}-${hud.lastXp}`} className="text-[11px] font-black animate-pop"
-                    style={{ color: "#39ff14", textShadow: "0 0 6px #000, 0 0 12px #39ff14" }}>+{hud.lastXp}</span>
-                )}
-                <span className="text-[11px] font-black" style={{ color: "#39ff14", textShadow: "0 0 6px #000, 0 0 10px #39ff14" }}>
-                  {hud.xp}/{hud.xpNeeded}
-                </span>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between leading-none mb-1 px-0.5">
+                <span className="text-[10px] font-black tracking-wider text-rose-200" style={{ textShadow: "0 1px 2px #000" }}>HP</span>
+                <span className="text-[10px] font-black text-white tabular-nums" style={{ textShadow: "0 1px 2px #000" }}>{Math.floor(hud.hp)} / {Math.floor(hud.maxHp)}</span>
+              </div>
+              <div className={`relative h-3.5 rounded-full bg-black/55 border border-white/10 overflow-hidden shadow-[inset_0_1px_3px_rgba(0,0,0,0.9)] ${hpPct <= 25 ? "animate-pulse" : ""}`}>
+                <div className="absolute inset-y-0 left-0 rounded-full transition-[width] duration-300 ease-out"
+                  style={{
+                    width: `${hpPct}%`,
+                    background: hpPct <= 25 ? "linear-gradient(90deg,#ff1a4b,#ff6b81)" : "linear-gradient(90deg,#e11d48,#fb3b5f,#ff7a8c)",
+                    boxShadow: "0 0 10px rgba(244,63,94,0.85)",
+                  }} />
+                <div className="absolute inset-x-0 top-0 h-1/2 rounded-t-full bg-white/25 pointer-events-none" />
               </div>
             </div>
-            <div className="h-4 bg-black rounded-full overflow-hidden border-2"
-              style={{ borderColor: "#39ff14", boxShadow: "0 0 6px #000, 0 0 16px #39ff14, inset 0 0 8px rgba(0,0,0,0.8)" }}>
-              <div className="h-full transition-all"
-                style={{
-                  width: `${xPct}%`,
-                  background: "linear-gradient(90deg,#39ff14,#5feaff,#ff2ad4,#fff200,#39ff14)",
-                  backgroundSize: "400% 100%",
-                  animation: "rainbow 1.5s linear infinite",
-                  boxShadow: "inset 0 0 10px rgba(255,255,255,0.6), 0 0 12px #39ff14",
-                }} />
+          </div>
+
+          {/* Level / XP Bar */}
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center border border-white/40 shrink-0"
+              style={{
+                background: "linear-gradient(135deg,#39ff14,#5feaff,#ff2ad4,#fff200,#39ff14)",
+                backgroundSize: "400% 400%",
+                animation: "rainbow 1.5s linear infinite",
+                boxShadow: "0 0 12px #39ff14",
+              }}>
+              <span className="text-[11px] font-black text-white" style={{ textShadow: "0 1px 3px #000" }}>LV</span>
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between leading-none mb-1 px-0.5 gap-2">
+                <span className="text-[10px] font-black tracking-wider" style={{ color: "#a6ff6b", textShadow: "0 1px 2px #000" }}>LVL {hud.level}</span>
+                <div className="flex items-center gap-1">
+                  {hud.lastXpAt > -1.2 && hud.lastXp > 0 && (
+                    <span key={`${hud.lastXpAt}-${hud.lastXp}`} className="text-[10px] font-black animate-pop" style={{ color: "#baff5f", textShadow: "0 1px 3px #000" }}>+{hud.lastXp}</span>
+                  )}
+                  <span className="text-[10px] font-black text-white/90 tabular-nums" style={{ textShadow: "0 1px 2px #000" }}>{hud.xp}/{hud.xpNeeded}</span>
+                </div>
+              </div>
+              <div className="relative h-3.5 rounded-full bg-black/55 border border-white/10 overflow-hidden shadow-[inset_0_1px_3px_rgba(0,0,0,0.9)]">
+                <div className="absolute inset-y-0 left-0 rounded-full transition-[width] duration-200 ease-out"
+                  style={{
+                    width: `${xPct}%`,
+                    background: "linear-gradient(90deg,#39ff14,#5feaff,#ff2ad4,#fff200,#39ff14)",
+                    backgroundSize: "300% 100%",
+                    animation: "rainbow 1.5s linear infinite",
+                    boxShadow: "0 0 12px #39ff14",
+                  }} />
+                <div className="absolute inset-x-0 top-0 h-1/2 rounded-t-full bg-white/25 pointer-events-none" />
+              </div>
             </div>
           </div>
         </div>
 
         {/* Stats row */}
-        <div className="flex items-center justify-between gap-2 mt-0.5">
+        <div className="flex items-center justify-between gap-2 px-1">
           <div className="flex items-center gap-2">
-            <span className="text-xl font-black neon-text-pink leading-none">{hud.time}s</span>
-            <span className="text-[10px] font-black neon-text-yellow">💀 {hud.kills}</span>
-            <span className="text-[10px] font-black text-[var(--neon-yellow)]">🪙 {hud.coins}</span>
+            <span className="text-xl font-black neon-text-pink leading-none tabular-nums">{hud.time}s</span>
+            <span className="px-2 py-0.5 rounded-full bg-black/45 border border-white/10 text-[10px] font-black neon-text-yellow tabular-nums">💀 {hud.kills}</span>
+            <span className="px-2 py-0.5 rounded-full bg-black/45 border border-white/10 text-[10px] font-black tabular-nums" style={{ color: "var(--neon-yellow)" }}>🪙 {hud.coins}</span>
           </div>
           <div className="flex items-center gap-1">
-            <span className="px-1.5 py-0.5 rounded-full bg-[var(--neon-pink)]/30 border border-[var(--neon-pink)] text-[10px] font-black" style={{ color: "var(--neon-pink)", textShadow: "0 0 6px #000" }}>W{hud.wave}</span>
-            <span className="px-1.5 py-0.5 rounded-full bg-black border-2 text-[10px] font-black" style={{ borderColor: "#39ff14", color: "#39ff14", textShadow: "0 0 6px #000" }}>+{hud.waveXp}</span>
+            <span className="px-2 py-0.5 rounded-full bg-[var(--neon-pink)]/25 border border-[var(--neon-pink)] text-[10px] font-black" style={{ color: "var(--neon-pink)", textShadow: "0 0 6px #000" }}>W{hud.wave}</span>
+            <span className="px-2 py-0.5 rounded-full bg-black/60 border text-[10px] font-black tabular-nums" style={{ borderColor: "#39ff14", color: "#39ff14", textShadow: "0 0 6px #000" }}>+{hud.waveXp}</span>
           </div>
         </div>
       </div>
@@ -1340,8 +1470,8 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         style={{ top: 120, right: 8 }}
       >{paused ? "▶" : "II"}</button>
 
-      {/* Joystick (mobile) */}
-      <div className="absolute bottom-6 left-6 z-20 md:hidden">
+      {/* Joystick — always visible, works with mouse on desktop too */}
+      <div className="absolute bottom-6 left-6 z-20">
         <div
           ref={joyRef}
           onPointerDown={onJoyStart}
@@ -1391,9 +1521,36 @@ export function Game({ save, onEnd, onClip, skin }: Props) {
         </div>
       )}
 
-      {paused && !levelUpChoices && (
-        <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/80" onClick={() => setPaused(false)}>
+      {reviveOpen && (
+        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-black/88 backdrop-blur-sm p-4 animate-pop">
+          <div className="text-6xl animate-wiggle">💀</div>
+          <div className="text-3xl font-black animate-rainbow-text">ONE MORE?</div>
+          <div className="text-sm text-white/70 text-center max-w-xs">Revive right here with full HP and keep your score, coins & upgrades.</div>
+          <button onClick={doRevive} className="chaos-btn px-8 py-4 text-xl active:[&]:chaos-btn-active">
+            CONTINUE · 💎 {REVIVE_COST}
+          </button>
+          <button onClick={declineRevive} className="text-white/60 underline text-sm font-black">
+            no thanks ({reviveCountdown})
+          </button>
+        </div>
+      )}
+
+      {paused && !levelUpChoices && !reviveOpen && (
+        <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-5 bg-black/80" onClick={() => setPaused(false)}>
           <div className="text-5xl font-black animate-rainbow-text">PAUSED</div>
+          <button
+            onClick={(e) => { e.stopPropagation(); setMuted(audioState.toggle()); }}
+            className="px-4 py-2 rounded-full bg-black/70 border-2 border-[var(--neon-cyan)] neon-text-cyan font-black text-sm active:scale-95 transition-transform"
+          >
+            {muted ? "🔇 SOUND OFF" : "🔊 SOUND ON"}
+          </button>
+          <button
+            onClick={(e) => { e.stopPropagation(); finishRun(); }}
+            className="px-4 py-2 rounded-full bg-black/70 border-2 border-[var(--neon-pink)] neon-text-pink font-black text-sm active:scale-95 transition-transform"
+          >
+            🏳️ QUIT RUN
+          </button>
+          <div className="text-xs text-white/60">tap anywhere to resume</div>
         </div>
       )}
     </div>
