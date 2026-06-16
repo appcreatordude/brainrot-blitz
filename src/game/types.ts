@@ -52,6 +52,8 @@ export interface SaveData {
   unlockedAchievements: string[];
   totalKills: number;
   lastWheelSpin: number;
+  selectedMap: string;
+  selectedMode: string;
 }
 
 export const defaultStats = (): PlayerStats => ({
@@ -88,4 +90,6 @@ export const defaultSave = (): SaveData => ({
   unlockedAchievements: [],
   totalKills: 0,
   lastWheelSpin: 0,
+  selectedMap: "streets",
+  selectedMode: "endless",
 });

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { ENEMIES, UPGRADES, CHAOS_EVENTS, RARITY_COLOR, type EnemyDef, type EnemyBehavior } from "./data";
 import { defaultStats, type PlayerStats, type Upgrade, type SaveData } from "./types";
 import { sfx, audioState, haptic } from "./audio";
+import type { GameMap } from "./maps";
+import type { GameMode } from "./modes";
 
 interface Vec { x: number; y: number; }
 interface Enemy {
@@ -28,9 +30,37 @@ interface Props {
   gems: number;
   /** Attempt to spend gems for a revive; returns true if the player could afford it. */
   onSpendGems: (n: number) => boolean;
+  map: GameMap;
+  mode: GameMode;
 }
 
 const REVIVE_COST = 25;
+
+interface WorldProp { x: number; y: number; emoji: string; size: number; }
+
+// Deterministic-ish scatter of big landmark props (houses/trees/planets) across
+// the world so each map feels populated. Built once per run; purely decorative
+// (no collision) to keep movement and the naive chase-AI smooth.
+function buildProps(map: GameMap, worldW: number, worldH: number): WorldProp[] {
+  if (map.props.length === 0) return [];
+  const out: WorldProp[] = [];
+  const spacing = 470;
+  const cx = worldW / 2, cy = worldH / 2;
+  let n = 0;
+  for (let gx = spacing * 0.6; gx < worldW - 200; gx += spacing) {
+    for (let gy = spacing * 0.6; gy < worldH - 200; gy += spacing) {
+      n++;
+      const h = ((gx * 73856093) ^ (gy * 19349663) ^ (n * 83492791)) >>> 0;
+      if (h % 100 < 22) continue; // gaps so it's not a perfect lattice
+      const x = gx + ((h >>> 3) % 220) - 110;
+      const y = gy + ((h >>> 9) % 220) - 110;
+      if (Math.hypot(x - cx, y - cy) < 560) continue; // keep the spawn area clear
+      const prop = map.props[h % map.props.length];
+      out.push({ x, y, emoji: prop.emoji, size: prop.size });
+    }
+  }
+  return out;
+}
 
 const CANVAS_W = 800;
 const CANVAS_H = 1200;
@@ -116,7 +146,7 @@ function getEmojiSprite(emoji: string, fontSize: number, glowColor?: string): HT
   return cv;
 }
 
-export function Game({ save, onEnd, onClip, skin, gems, onSpendGems }: Props) {
+export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const minimapRef = useRef<HTMLCanvasElement>(null);
   const [paused, setPaused] = useState(false);
@@ -150,7 +180,7 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems }: Props) {
     attackTimer: 0,
     chaosTimer: 0,
     chaosLevel: 0,
-    bossTimer: 90, // first boss at 90s
+    bossTimer: mode.firstBoss, // first boss timing comes from the mode
     bossesKilled: 0,
     revivesUsed: 0, // gem revives spent this run (cap enforced below)
     regenAcc: 0,
@@ -183,11 +213,15 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems }: Props) {
   const skinRef = useRef(skin);
   const gemsRef = useRef(gems);
   const onSpendGemsRef = useRef(onSpendGems);
+  const mapRef = useRef(map);
+  const modeRef = useRef(mode);
   onEndRef.current = onEnd;
   onClipRef.current = onClip;
   skinRef.current = skin;
   gemsRef.current = gems;
   onSpendGemsRef.current = onSpendGems;
+  mapRef.current = map;
+  modeRef.current = mode;
 
   // Revive / continue flow (gem monetization + retention).
   const [reviveOpen, setReviveOpen] = useState(false);
@@ -195,8 +229,10 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems }: Props) {
 
   const finishRun = useCallback(() => {
     const s = state.current;
+    const base = Math.floor(s.time) * 10 + s.kills * 5 + s.bossesKilled * 200;
+    const score = Math.round(base * modeRef.current.scoreMul);
     onClipRef.current(s.clipFrames);
-    onEndRef.current(Math.floor(s.time) * 10 + s.kills * 5 + s.bossesKilled * 200, s.coins, Math.floor(s.time), s.kills, s.bossesKilled * 2);
+    onEndRef.current(score, s.coins, Math.floor(s.time), s.kills, s.bossesKilled * 2);
   }, []);
 
   const doRevive = useCallback(() => {
@@ -293,6 +329,9 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems }: Props) {
     clipCanvas.width = 240;
     clipCanvas.height = 360;
     const clipCtx = clipCanvas.getContext("2d");
+
+    // Static world decoration (houses/trees/planets) for the selected map.
+    const worldProps = buildProps(mapRef.current, WORLD_W, WORLD_H);
 
     const NUGGET_EMOJIS = ["🧠","🚽","🗿","💩","👁️","🍑","🤡","👽","🦷","🫠"];
     const makeNugget = (pos: Vec, xp: number): Orb => ({
@@ -453,7 +492,7 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems }: Props) {
         s.spawnTimer -= dt;
         if (s.spawnTimer <= 0) {
           const t = s.time;
-          let interval = Math.max(0.35, 2.2 - t / 180 - s.chaosLevel * 0.08);
+          let interval = Math.max(0.35, 2.2 - t / 180 - s.chaosLevel * 0.08) * modeRef.current.spawnMul;
           if (s.bossActive) interval *= 3.5;          // ~25-30% spawn rate during boss
           if (s.perfScale < 0.8) interval *= 1.6;     // back off when FPS sags
           s.spawnTimer = interval;
@@ -466,14 +505,24 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems }: Props) {
           }
         }
 
-        // boss every 90s — never spawn another while one lives
+        // boss on the mode's cadence — never spawn another while one lives
         s.bossTimer -= dt;
         if (s.bossTimer <= 0) {
-          s.bossTimer = 90;
+          s.bossTimer = modeRef.current.bossEvery;
           if (!s.bossActive) {
             const boss = ENEMIES.find(e => e.behavior === "boss");
             if (boss) spawnEnemy(boss);
           }
+        }
+
+        // Time-limited modes (Time Attack): end the run when the clock runs out.
+        if (modeRef.current.timeLimit > 0 && s.time >= modeRef.current.timeLimit && s.alive) {
+          s.alive = false;
+          sfx.reward();
+          haptic([0, 40, 30, 60]);
+          setChaosBanner("⏱️ TIME! GG");
+          setScreenShake(16);
+          setTimeout(() => finishRun(), 900);
         }
 
         // regen
@@ -849,9 +898,10 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems }: Props) {
       }
 
       // render
+      const theme = mapRef.current.theme;
       ctx.fillStyle = s.rainbow
         ? `hsl(${(s.time * 200) % 360}, 70%, 15%)`
-        : "rgba(15, 8, 30, 1)";
+        : theme.bg;
       ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
       // ===== GIANT BRAINROT BOSS FACE (background, faded so foreground stays readable) =====
@@ -865,7 +915,7 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems }: Props) {
         const headW = 620;
         const headH = 760 + breathe;
 
-        const auraHue = s.rainbow ? (t * 200) % 360 : 300 + Math.sin(t * 0.7) * 30;
+        const auraHue = s.rainbow ? (t * 200) % 360 : theme.faceHue + Math.sin(t * 0.7) * 30;
         const grad = ctx.createRadialGradient(cx, cy, 60, cx, cy, 700);
         grad.addColorStop(0, `hsla(${auraHue}, 90%, 35%, 0.55)`);
         grad.addColorStop(0.4, `hsla(${(auraHue + 60) % 360}, 80%, 18%, 0.35)`);
@@ -1012,9 +1062,9 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems }: Props) {
       ctx.translate(-s.camera.x, -s.camera.y);
 
       // world bounds glow
-      ctx.strokeStyle = "rgba(255,90,200,0.35)";
+      ctx.strokeStyle = colorWithAlpha(theme.bounds, 0.35);
       ctx.lineWidth = 6;
-      ctx.shadowBlur = 30; ctx.shadowColor = "#ff5fa0";
+      ctx.shadowBlur = 30; ctx.shadowColor = theme.bounds;
       ctx.strokeRect(0, 0, WORLD_W, WORLD_H);
       ctx.shadowBlur = 0;
 
@@ -1025,7 +1075,7 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems }: Props) {
       const viewL = Math.max(0, camX - 20), viewR = Math.min(WORLD_W, camX + VW + 20);
       const viewT = Math.max(0, camY - 20), viewB = Math.min(WORLD_H, camY + VH + 20);
       // minor grid
-      ctx.strokeStyle = "rgba(255,90,200,0.10)";
+      ctx.strokeStyle = theme.gridMinor;
       ctx.lineWidth = 1;
       const gx0 = Math.floor(camX / 60) * 60;
       const gy0 = Math.floor(camY / 60) * 60;
@@ -1036,9 +1086,9 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems }: Props) {
         ctx.beginPath(); ctx.moveTo(viewL, y); ctx.lineTo(viewR, y); ctx.stroke();
       }
       // major grid (every 240px) — bright neon, strong parallax cues
-      ctx.strokeStyle = "rgba(95,234,255,0.22)";
+      ctx.strokeStyle = theme.gridMajor;
       ctx.lineWidth = 2;
-      ctx.shadowBlur = 8; ctx.shadowColor = "#5feaff";
+      ctx.shadowBlur = 8; ctx.shadowColor = theme.gridGlow;
       const Mx0 = Math.floor(camX / 240) * 240;
       const My0 = Math.floor(camY / 240) * 240;
       for (let x = Mx0; x < camX + VW + 240; x += 240) {
@@ -1049,16 +1099,16 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems }: Props) {
       }
       ctx.shadowBlur = 0;
       // pulsing intersection dots — strong sense of position
-      ctx.fillStyle = "rgba(184,255,95,0.55)";
+      ctx.fillStyle = theme.dot;
       for (let x = Mx0; x < camX + VW + 240; x += 240) {
         for (let y = My0; y < camY + VH + 240; y += 240) {
           const pulse = 2.5 + Math.sin(s.time * 3 + x * 0.01 + y * 0.01) * 1.2;
           ctx.beginPath(); ctx.arc(x, y, pulse, 0, Math.PI * 2); ctx.fill();
         }
       }
-      // scattered decorative brainrot emojis tiled across the world (faded, deterministic)
+      // scattered decorative emojis tiled across the world (faded, deterministic, map-themed)
       const TILE = 180;
-      const DECO = ["🚽","💀","🗿","👽","🥐","📺","🧠","👹","🦷","🌀","👺","🪄","🤡","😎"];
+      const DECO = mapRef.current.deco;
       const tx0 = Math.floor(camX / TILE) * TILE;
       const ty0 = Math.floor(camY / TILE) * TILE;
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
@@ -1076,6 +1126,19 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems }: Props) {
         }
       }
       ctx.globalAlpha = 1;
+
+      // big landmark props (houses / trees / planets) — populate the world. Drawn
+      // here so entities/orbs render on top, giving a sense of depth.
+      for (const p of worldProps) {
+        if (p.x < viewL - p.size * 2 || p.x > viewR + p.size * 2 || p.y < viewT - p.size * 2 || p.y > viewB + p.size * 2) continue;
+        // ground shadow
+        ctx.fillStyle = "rgba(0,0,0,0.35)";
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y + p.size * 0.42, p.size * 0.5, p.size * 0.18, 0, 0, Math.PI * 2);
+        ctx.fill();
+        const spr = getEmojiSprite(p.emoji, p.size);
+        if (spr) ctx.drawImage(spr, p.x - spr.width / 2, p.y + p.size * 0.42 - spr.height);
+      }
 
       // XP orbs — solid, unmistakable neon pickups
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
@@ -1428,7 +1491,7 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems }: Props) {
         {/* Stats row */}
         <div className="flex items-center justify-between gap-2 px-1">
           <div className="flex items-center gap-2">
-            <span className="text-xl font-black neon-text-pink leading-none tabular-nums">{hud.time}s</span>
+            <span className="text-xl font-black neon-text-pink leading-none tabular-nums">{mode.timeLimit > 0 ? `⏱${Math.max(0, mode.timeLimit - hud.time)}s` : `${hud.time}s`}</span>
             <span className="px-2 py-0.5 rounded-full bg-black/45 border border-white/10 text-[10px] font-black neon-text-yellow tabular-nums">💀 {hud.kills}</span>
             <span className="px-2 py-0.5 rounded-full bg-black/45 border border-white/10 text-[10px] font-black tabular-nums" style={{ color: "var(--neon-yellow)" }}>🪙 {hud.coins}</span>
           </div>

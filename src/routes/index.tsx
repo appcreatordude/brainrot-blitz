@@ -10,6 +10,8 @@ import { sfx, audioState } from "@/game/audio";
 import { music } from "@/game/music";
 import { newlyUnlocked, ACHIEVEMENTS, type Achievement } from "@/game/achievements";
 import { RewardBurst } from "@/game/RewardBurst";
+import { MAPS, getMap } from "@/game/maps";
+import { MODES, getMode } from "@/game/modes";
 import { useAuth } from "@/integrations/supabase/useAuth";
 import { loadCloudSave, pushCloudSave } from "@/integrations/supabase/cloudSave";
 
@@ -215,7 +217,8 @@ function Index() {
       <div className="fixed inset-0 bg-black flex items-center justify-center">
         <div className="relative h-full w-full" style={{ maxWidth: "calc(100vh * 2 / 3)" }}>
           <Game save={save} onEnd={onGameEnd} onClip={setClipFrames} skin={equippedSkin}
-            gems={save.gems} onSpendGems={spendGems} />
+            gems={save.gems} onSpendGems={spendGems}
+            map={getMap(save.selectedMap)} mode={getMode(save.selectedMode)} />
         </div>
       </div>
     );
@@ -403,6 +406,29 @@ function Index() {
           <div className="px-3 py-1.5 rounded-full bg-black/60 border border-[var(--neon-yellow)]/70 neon-text-yellow tabular-nums shadow-[0_0_12px_-4px_var(--neon-yellow)]">🪙 {save.coins}</div>
           <div className="px-3 py-1.5 rounded-full bg-black/60 border border-[var(--neon-cyan)]/70 neon-text-cyan tabular-nums shadow-[0_0_12px_-4px_var(--neon-cyan)]">💎 {save.gems}</div>
           <button onClick={() => setModal("shop")} className="px-3 py-1.5 rounded-full bg-[var(--neon-lime)] text-black border border-[var(--neon-lime)] font-black active:scale-95 transition-transform shadow-[0_0_14px_-2px_var(--neon-lime)]">＋ SHOP</button>
+        </div>
+
+        {/* map + mode select */}
+        <div className="flex flex-col gap-1.5">
+          <div className="flex gap-1.5">
+            {MAPS.map(m => (
+              <button key={m.id} onClick={() => setSave(s => ({ ...s, selectedMap: m.id }))}
+                className={`flex-1 rounded-lg border-2 px-1 py-1 transition-all ${save.selectedMap === m.id ? "border-[var(--neon-cyan)] bg-[var(--neon-cyan)]/10 scale-[1.03]" : "border-white/10 bg-black/40 opacity-70"}`}>
+                <div className="text-lg leading-none">{m.emoji}</div>
+                <div className="truncate text-[8px] font-black uppercase">{m.name}</div>
+              </button>
+            ))}
+          </div>
+          <div className="flex gap-1.5">
+            {MODES.map(m => (
+              <button key={m.id} onClick={() => setSave(s => ({ ...s, selectedMode: m.id }))}
+                className={`flex-1 rounded-lg border-2 px-1 py-1 transition-all ${save.selectedMode === m.id ? "border-[var(--neon-pink)] bg-[var(--neon-pink)]/10 scale-[1.03]" : "border-white/10 bg-black/40 opacity-70"}`}>
+                <div className="text-lg leading-none">{m.emoji}</div>
+                <div className="truncate text-[8px] font-black uppercase">{m.name}</div>
+              </button>
+            ))}
+          </div>
+          <div className="text-center text-[9px] font-black text-white/55">{getMap(save.selectedMap).desc} · {getMode(save.selectedMode).desc}</div>
         </div>
 
         <button onClick={startGame} className="chaos-btn relative overflow-hidden py-5 text-2xl animate-pulse-glow active:[&]:chaos-btn-active">

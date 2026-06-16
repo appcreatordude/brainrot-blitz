@@ -15,6 +15,8 @@ export function loadSave(): SaveData {
     if (!Array.isArray(merged.claimedPassTiers)) merged.claimedPassTiers = [];
     if (!Array.isArray(merged.unlockedAchievements)) merged.unlockedAchievements = [];
     if (typeof merged.totalKills !== "number" || !Number.isFinite(merged.totalKills)) merged.totalKills = 0;
+    if (typeof merged.selectedMap !== "string") merged.selectedMap = "streets";
+    if (typeof merged.selectedMode !== "string") merged.selectedMode = "endless";
     return merged;
   } catch { return defaultSave(); }
 }
