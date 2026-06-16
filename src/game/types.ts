@@ -51,6 +51,7 @@ export interface SaveData {
   premiumPass: boolean;
   unlockedAchievements: string[];
   totalKills: number;
+  lastWheelSpin: number;
 }
 
 export const defaultStats = (): PlayerStats => ({
@@ -86,4 +87,5 @@ export const defaultSave = (): SaveData => ({
   premiumPass: false,
   unlockedAchievements: [],
   totalKills: 0,
+  lastWheelSpin: 0,
 });

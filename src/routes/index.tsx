@@ -23,7 +23,7 @@ export const Route = createFileRoute("/")({
 });
 
 type Screen = "menu" | "playing" | "gameover";
-type ModalTab = "shop" | "skins" | "lootbox" | "battlepass" | "daily" | "leaderboard" | "achievements" | null;
+type ModalTab = "shop" | "skins" | "lootbox" | "wheel" | "battlepass" | "daily" | "leaderboard" | "achievements" | null;
 
 const RANDOM_NAMES = ["skibidi", "ohio", "rizzler", "sigma", "gyatt", "fanum", "mewing", "based", "npc", "goon", "chad", "alpha"];
 const randomName = () => RANDOM_NAMES[Math.floor(Math.random() * RANDOM_NAMES.length)] + Math.floor(Math.random() * 9999);
@@ -207,6 +207,7 @@ function Index() {
 
   const equippedSkin = SKINS.find(s => s.id === save.equippedSkin)?.emoji ?? "🤡";
   const canDaily = Date.now() - save.lastDailyClaim >= 24 * 60 * 60 * 1000;
+  const canWheel = Date.now() - (save.lastWheelSpin || 0) >= 6 * 60 * 60 * 1000;
 
   if (screen === "playing") {
     return (
@@ -402,8 +403,9 @@ function Index() {
 
         <div className="grid grid-cols-3 gap-2">
           {[
+            { tab: "wheel", label: "Wheel", emoji: "🎡", color: "var(--legendary)", badge: canWheel ? "!" : null, urgent: true },
             { tab: "daily", label: "Daily", emoji: "🎁", color: "var(--neon-lime)", badge: canDaily ? "!" : null, urgent: true },
-            { tab: "lootbox", label: "Loot Box", emoji: "📦", color: "var(--neon-cyan)", badge: null, urgent: false },
+            { tab: "lootbox", label: "Case", emoji: "📦", color: "var(--neon-cyan)", badge: null, urgent: false },
             { tab: "battlepass", label: "Pass", emoji: "🏅", color: "var(--neon-yellow)", badge: null, urgent: false },
             { tab: "skins", label: "Skins", emoji: "🎭", color: "var(--neon-pink)", badge: null, urgent: false },
             { tab: "shop", label: save.premiumPass ? "Premium" : "Shop", emoji: save.premiumPass ? "👑" : "💰", color: "var(--legendary)", badge: null, urgent: false },

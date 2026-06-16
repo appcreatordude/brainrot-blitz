@@ -1,26 +1,21 @@
 import { useEffect, useState } from "react";
 import { SKINS, RARITY_COLOR } from "./data";
-import type { SaveData, Rarity } from "./types";
+import type { SaveData } from "./types";
 import { ACHIEVEMENTS } from "./achievements";
-import { sfx } from "./audio";
+import { sfx, haptic } from "./audio";
+import { LuckyWheel } from "./LuckyWheel";
+import { CaseOpening } from "./CaseOpening";
+import { RewardBurst } from "./RewardBurst";
 import { fetchLeaderboard, type LeaderboardRow } from "@/integrations/supabase/cloudSave";
 
 interface Props {
   save: SaveData;
   onChange: (s: SaveData) => void;
   onClose: () => void;
-  tab: "shop" | "skins" | "lootbox" | "battlepass" | "daily" | "leaderboard" | "achievements";
+  tab: "shop" | "skins" | "lootbox" | "wheel" | "battlepass" | "daily" | "leaderboard" | "achievements";
 }
 
 const MEDALS = ["🥇", "🥈", "🥉"];
-
-const LOOTBOX_PULLS: { emoji: string; name: string; rarity: Rarity; coins: number }[] = [
-  { emoji: "🪙", name: "Coin Pile", rarity: "common", coins: 50 },
-  { emoji: "💰", name: "Bag of Cope", rarity: "rare", coins: 200 },
-  { emoji: "💎", name: "Sigma Gem", rarity: "epic", coins: 500 },
-  { emoji: "👑", name: "OHIO CROWN", rarity: "legendary", coins: 2000 },
-  { emoji: "🌠", name: "GLITCH RELIC", rarity: "legendary", coins: 3000 },
-];
 
 const SHOP_OFFERS = [
   { id: "pocket", name: "Pocket Change", desc: "A quick 250 coin refill", cost: 15, reward: 250, emoji: "🪙", badge: "QUICK" },
@@ -36,11 +31,10 @@ const PASS_TIERS = Array.from({ length: 10 }, (_, i) => ({
 }));
 
 export function Modal({ save, onChange, onClose, tab }: Props) {
-  const [pulling, setPulling] = useState<typeof LOOTBOX_PULLS[number] | null>(null);
-  const [pullAnim, setPullAnim] = useState(false);
   const [lbView, setLbView] = useState<"online" | "local">("online");
   const [online, setOnline] = useState<LeaderboardRow[] | null>(null);
   const [onlineLoading, setOnlineLoading] = useState(false);
+  const [dailyClaimed, setDailyClaimed] = useState<{ coins: number; gems: number } | null>(null);
 
   useEffect(() => {
     if (tab !== "leaderboard" || lbView !== "online" || online !== null) return;
@@ -59,29 +53,6 @@ export function Modal({ save, onChange, onClose, tab }: Props) {
     if (save.coins < price) return;
     sfx.reward();
     onChange({ ...save, coins: save.coins - price, ownedSkins: [...save.ownedSkins, id], equippedSkin: id });
-  };
-
-  const openLootbox = () => {
-    if (save.gems < 20) return;
-    setPullAnim(true);
-    sfx.chaos();
-    const weights = save.premiumPass ? [53, 27, 12, 3, 5] : [60, 25, 12, 3, 0];
-    const r = Math.random() * 100;
-    let acc = 0; let idx = 0;
-    for (let i = 0; i < weights.length; i++) { acc += weights[i]; if (r <= acc) { idx = i; break; } }
-    const reward = LOOTBOX_PULLS[idx];
-    setTimeout(() => {
-      setPullAnim(false);
-      setPulling(reward);
-      sfx.levelUp();
-      const specialDrop = idx === 4 && !save.ownedSkins.includes("crown");
-      onChange({
-        ...save,
-        gems: save.gems - 20,
-        coins: save.coins + reward.coins,
-        ownedSkins: specialDrop ? [...save.ownedSkins, "crown"] : save.ownedSkins,
-      });
-    }, 1500);
   };
 
   const buyShopOffer = (offer: typeof SHOP_OFFERS[number]) => {
@@ -107,8 +78,10 @@ export function Modal({ save, onChange, onClose, tab }: Props) {
     if (now - save.lastDailyClaim < day) return;
     const streak = (now - save.lastDailyClaim < day * 2) ? save.dailyStreak + 1 : 1;
     const reward = 100 + streak * 25;
-    const gems = streak % 7 === 0 ? 50 : 5;
+    const gems = (streak % 7 === 0 ? 50 : 5) * (save.premiumPass ? 2 : 1);
     sfx.reward();
+    haptic([0, 30, 20, 40]);
+    setDailyClaimed({ coins: reward, gems });
     onChange({ ...save, lastDailyClaim: now, dailyStreak: streak, coins: save.coins + reward, gems: save.gems + gems });
   };
 
@@ -166,18 +139,33 @@ export function Modal({ save, onChange, onClose, tab }: Props) {
 
         {tab === "shop" && (
           <div className="flex flex-col gap-3">
-            <div className="rounded-2xl border-2 border-[var(--neon-yellow)] bg-gradient-to-br from-[var(--legendary)]/20 to-card p-4 shadow-[0_0_28px_var(--legendary)]">
-              <div className="flex items-start gap-3">
-                <div className="text-5xl">👑</div>
-                <div className="flex-1">
-                  <div className="text-[10px] font-black tracking-widest neon-text-yellow">PREMIUM PASS</div>
-                  <div className="text-lg font-black">BETTER DROPS. EXCLUSIVE SKIN.</div>
-                  <div className="mt-1 text-xs text-muted-foreground">Unlocks a 5% Glitch Relic drop and a shot at the exclusive King of Ohio skin.</div>
+            <div className="relative overflow-hidden rounded-2xl border-2 border-[var(--neon-yellow)] bg-gradient-to-br from-[var(--legendary)]/25 to-card p-4 shadow-[0_0_30px_-2px_var(--legendary)]">
+              {!save.premiumPass && (
+                <div className="absolute -right-9 top-3 rotate-45 bg-[var(--neon-pink)] px-10 py-0.5 text-[9px] font-black text-white shadow-[0_0_10px_var(--neon-pink)]">POPULAR</div>
+              )}
+              <div className="flex items-center gap-3">
+                <div className="text-5xl animate-bounce-hard">👑</div>
+                <div>
+                  <div className="text-[10px] font-black tracking-widest neon-text-yellow">PREMIUM · ONE-TIME UNLOCK</div>
+                  <div className="text-xl font-black">{save.premiumPass ? "PREMIUM ACTIVE 🎉" : "GO PREMIUM"}</div>
                 </div>
+              </div>
+              <div className="mt-3 flex flex-col gap-1.5 text-xs">
+                {[
+                  ["🎡", "DOUBLE coin wins on the Lucky Wheel"],
+                  ["📦", "Unlock 5% GLITCH RELIC + Ohio Crown skin"],
+                  ["🎁", "2× gems from every Daily reward"],
+                  ["🌠", "Best drops in the game, forever"],
+                ].map(([e, t]) => (
+                  <div key={t} className="flex items-center gap-2 rounded-lg bg-black/40 px-2 py-1.5">
+                    <span className="text-base">{e}</span>
+                    <span className="font-black text-white/90">{t}</span>
+                  </div>
+                ))}
               </div>
               <button onClick={unlockPremium} disabled={save.premiumPass || save.gems < 120}
                 className="chaos-btn mt-3 w-full py-3 text-sm active:[&]:chaos-btn-active disabled:opacity-50">
-                {save.premiumPass ? "✓ PREMIUM ACTIVE" : "UNLOCK · 💎 120"}
+                {save.premiumPass ? "✓ PREMIUM ACTIVE" : "UNLOCK FOREVER · 💎 120"}
               </button>
             </div>
 
@@ -204,27 +192,9 @@ export function Modal({ save, onChange, onClose, tab }: Props) {
           </div>
         )}
 
-        {tab === "lootbox" && (
-          <div className="text-center">
-            <div className={`text-8xl my-6 ${pullAnim ? "animate-spin-slow" : "animate-wiggle"}`}>📦</div>
-            {pulling && !pullAnim && (
-              <div className="my-4 animate-pop">
-                <div className="text-6xl">{pulling.emoji}</div>
-                <div className="text-xl font-black" style={{ color: RARITY_COLOR[pulling.rarity] }}>{pulling.name}</div>
-                <div className="text-sm uppercase" style={{ color: RARITY_COLOR[pulling.rarity] }}>{pulling.rarity}</div>
-                <div className="text-sm neon-text-yellow">+🪙 {pulling.coins}</div>
-              </div>
-            )}
-            <button onClick={openLootbox} disabled={pullAnim || save.gems < 20}
-              className="chaos-btn px-8 py-4 text-lg active:[&]:chaos-btn-active disabled:opacity-50">
-              OPEN (💎 20)
-            </button>
-            <div className="text-xs text-muted-foreground mt-3">
-              odds: {save.premiumPass ? "53% / 27% / 12% / 3% / 5% special" : "60% / 25% / 12% / 3%"}
-            </div>
-            {save.premiumPass && <div className="mt-2 text-xs font-black neon-text-yellow">👑 PREMIUM SPECIAL DROP ACTIVE</div>}
-          </div>
-        )}
+        {tab === "lootbox" && <CaseOpening save={save} onChange={onChange} />}
+
+        {tab === "wheel" && <LuckyWheel save={save} onChange={onChange} />}
 
         {tab === "battlepass" && (
           <div className="flex flex-col gap-2">
@@ -265,10 +235,13 @@ export function Modal({ save, onChange, onClose, tab }: Props) {
         )}
 
         {tab === "daily" && (
-          <div className="text-center">
-            <div className="text-7xl my-4 animate-bounce-hard">🎁</div>
+          <div className="relative text-center">
+            <div className="relative inline-block">
+              <div className="text-7xl my-4 animate-bounce-hard">🎁</div>
+              {dailyClaimed && <RewardBurst emojis={["🪙", "💎", "✨", "🎉"]} count={32} />}
+            </div>
             <div className="text-xl font-black neon-text-cyan">Daily Reward</div>
-            <div className="text-sm text-white/70 mb-3">streak: {save.dailyStreak} days 🔥</div>
+            <div className="text-sm text-white/70 mb-3">streak: {save.dailyStreak} days 🔥{save.premiumPass && <span className="ml-1 neon-text-yellow">👑 2× gems</span>}</div>
             <div className="grid grid-cols-7 gap-1 mb-4">
               {Array.from({ length: 7 }).map((_, i) => (
                 <div key={i} className={`p-2 rounded text-2xl ${i < save.dailyStreak % 7 ? "bg-[var(--neon-lime)]/20 border border-[var(--neon-lime)]" : "bg-black/40 border border-white/10"}`}>
@@ -276,10 +249,16 @@ export function Modal({ save, onChange, onClose, tab }: Props) {
                 </div>
               ))}
             </div>
-            <button onClick={claimDaily} disabled={!canDaily}
-              className="chaos-btn px-8 py-4 text-lg active:[&]:chaos-btn-active disabled:opacity-50">
-              {canDaily ? "CLAIM (+coins)" : "COME BACK TOMORROW"}
-            </button>
+            {dailyClaimed ? (
+              <div className="animate-pop text-2xl font-black neon-text-yellow">
+                +{dailyClaimed.coins} 🪙 · +{dailyClaimed.gems} 💎
+              </div>
+            ) : (
+              <button onClick={claimDaily} disabled={!canDaily}
+                className="chaos-btn px-8 py-4 text-lg active:[&]:chaos-btn-active disabled:opacity-50">
+                {canDaily ? "CLAIM REWARD 🎉" : "COME BACK TOMORROW"}
+              </button>
+            )}
           </div>
         )}
 
