@@ -222,10 +222,22 @@ export function Modal({ save, onChange, onClose, tab }: Props) {
                 </button>
               </div>
             </div>
-            <div className="text-center mb-2">
-              <div className="text-sm text-white/70">Pass XP</div>
-              <div className="text-2xl font-black neon-text-lime">{save.battlePassXp}</div>
-            </div>
+            {(() => {
+              const next = PASS_TIERS.find(t => save.battlePassXp < t.xpNeeded);
+              const prevNeeded = next ? (PASS_TIERS[next.level - 2]?.xpNeeded ?? 0) : PASS_TIERS[PASS_TIERS.length - 1].xpNeeded;
+              const pct = next ? Math.min(100, ((save.battlePassXp - prevNeeded) / (next.xpNeeded - prevNeeded)) * 100) : 100;
+              return (
+                <div className="mb-2">
+                  <div className="mb-1 flex justify-between text-[11px] font-black">
+                    <span className="neon-text-lime tabular-nums">PASS XP {save.battlePassXp}</span>
+                    <span className="text-white/60">{next ? `next: T${next.level} @ ${next.xpNeeded}` : "MAX TIER 🏆"}</span>
+                  </div>
+                  <div className="h-2.5 overflow-hidden rounded-full border border-white/10 bg-black/60">
+                    <div className="h-full rounded-full bg-gradient-to-r from-[var(--neon-lime)] to-[var(--neon-cyan)] transition-all" style={{ width: `${pct}%` }} />
+                  </div>
+                </div>
+              );
+            })()}
             {PASS_TIERS.map((t, i) => {
               const unlocked = save.battlePassXp >= t.xpNeeded;
               const claimed = save.claimedPassTiers?.includes(i);

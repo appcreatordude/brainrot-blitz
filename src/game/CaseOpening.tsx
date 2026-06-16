@@ -37,6 +37,7 @@ const pick = (weights: number[]) => {
 export function CaseOpening({ save, onChange }: Props) {
   const [reel, setReel] = useState<Pull[]>([]);
   const [offset, setOffset] = useState(0);
+  const [animate, setAnimate] = useState(false);
   const [phase, setPhase] = useState<"idle" | "spinning" | "done">("idle");
   const [won, setWon] = useState<Pull | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -57,17 +58,19 @@ export function CaseOpening({ save, onChange }: Props) {
 
     setReel(items);
     setWon(null);
+    setAnimate(false); // reset position instantly (no slide-back on OPEN AGAIN)
     setOffset(0);
     setPhase("spinning");
     sfx.chaos();
     haptic(15);
 
-    // Next frame: set the target offset so the CSS transition animates the scroll.
+    // Next frames: enable the transition, then set the target offset so it animates.
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         const vw = viewportRef.current?.clientWidth ?? 320;
         const jitter = (Math.random() - 0.5) * (ITEM_W * 0.5); // land slightly off-center for realism
         const target = WINNER_IDX * ITEM_W + ITEM_W / 2 - vw / 2 + jitter;
+        setAnimate(true);
         setOffset(-target);
       });
     });
@@ -102,7 +105,7 @@ export function CaseOpening({ save, onChange }: Props) {
           <div className="flex h-full items-center"
             style={{
               transform: `translateX(${offset}px)`,
-              transition: phase === "spinning" ? `transform ${SPIN_MS}ms cubic-bezier(0.1,0.66,0.1,1)` : "none",
+              transition: animate ? `transform ${SPIN_MS}ms cubic-bezier(0.1,0.66,0.1,1)` : "none",
             }}>
             {reel.map((it) => (
               <div key={it.id} className="mx-1 flex h-20 w-20 shrink-0 flex-col items-center justify-center rounded-lg border-2"
