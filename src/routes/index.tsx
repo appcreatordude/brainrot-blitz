@@ -332,25 +332,6 @@ function Index() {
         {muted ? "🔇" : "🔊"}
       </button>
 
-      {/* account bar */}
-      {auth.ready && (
-        <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
-          {auth.isLoggedIn ? (
-            <>
-              <span className="px-2 py-1 rounded-full bg-black/60 border border-[var(--neon-lime)] text-[10px] font-black neon-text-lime">☁️ SYNC</span>
-              <button onClick={() => auth.signOut()}
-                className="px-2 py-1 rounded-full bg-black/60 border border-[var(--neon-pink)] text-[10px] font-black neon-text-pink active:scale-95 transition-transform">
-                LOGOUT
-              </button>
-            </>
-          ) : (
-            <button onClick={() => setShowAuth(true)}
-              className="px-3 py-1 rounded-full bg-black/60 border border-[var(--neon-cyan)] text-[10px] font-black neon-text-cyan active:scale-95 transition-transform">
-              🔓 LOGIN
-            </button>
-          )}
-        </div>
-      )}
 
       {/* animated background: pulsing glow + drifting brainrot emojis */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
@@ -378,6 +359,28 @@ function Index() {
         <div className="text-5xl md:text-7xl font-black leading-[0.85] neon-text-cyan animate-title-glow">BOSSFIGHT</div>
         <div className="mt-2 text-[11px] font-black uppercase tracking-[0.2em] text-white/45">endless chaos · get cooked</div>
       </div>
+
+      {/* login nudge — only when not logged in */}
+      {auth.ready && !auth.isLoggedIn && (
+        <button onClick={() => setShowAuth(true)}
+          className="relative z-10 w-full max-w-sm flex items-center gap-2.5 rounded-xl border border-[var(--neon-cyan)]/40 bg-[var(--neon-cyan)]/5 px-3 py-2 text-left active:scale-[0.98] transition-transform">
+          <span className="text-lg">🔓</span>
+          <div className="min-w-0 flex-1">
+            <div className="text-[10px] font-black neon-text-cyan">LOGIN &amp; SAVE YOUR PROGRESS</div>
+            <div className="text-[9px] text-white/45">appear on the global leaderboard · sync across devices</div>
+          </div>
+          <span className="shrink-0 text-[10px] font-black neon-text-cyan">→</span>
+        </button>
+      )}
+      {auth.ready && auth.isLoggedIn && (
+        <div className="relative z-10 w-full max-w-sm flex items-center gap-2 px-1">
+          <span className="text-[10px] font-black neon-text-lime flex-1">☁️ Cloud Sync aktiv</span>
+          <button onClick={() => auth.signOut()}
+            className="px-2.5 py-1 rounded-full bg-black/60 border border-[var(--neon-pink)] text-[10px] font-black neon-text-pink active:scale-95 transition-transform">
+            LOGOUT
+          </button>
+        </div>
+      )}
 
       {/* profile card — tap to change skin */}
       <button onClick={() => setModal("skins")}
@@ -436,24 +439,54 @@ function Index() {
           <span className="pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40 blur-md animate-sheen" />
         </button>
 
-        <div className="grid grid-cols-3 gap-2">
+        {/* Time-gated urgency duo */}
+        <div className="flex gap-2">
+          <button onClick={() => setModal("wheel")}
+            className="relative flex-1 flex items-center gap-2.5 rounded-2xl border-2 px-3 py-3 transition-all active:scale-95"
+            style={{
+              borderColor: canWheel ? "var(--legendary)" : "rgba(255,255,255,0.12)",
+              background: canWheel ? "color-mix(in srgb, #f5a623 10%, black)" : "rgba(0,0,0,0.4)",
+              boxShadow: canWheel ? "0 0 20px -6px var(--legendary)" : "none",
+            }}>
+            <span className="text-2xl leading-none">🎡</span>
+            <div className="text-left min-w-0 flex-1">
+              <div className="text-[11px] font-black uppercase" style={{ color: canWheel ? "var(--legendary)" : "rgba(255,255,255,0.45)" }}>Lucky Wheel</div>
+              <div className="text-[9px] text-white/50">{canWheel ? "Free spin ready! 🔥" : "on cooldown…"}</div>
+            </div>
+            {canWheel && <span className="shrink-0 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--neon-pink)] text-[9px] font-black animate-pulse shadow-[0_0_8px_var(--neon-pink)]">!</span>}
+          </button>
+          <button onClick={() => setModal("daily")}
+            className="relative flex-1 flex items-center gap-2.5 rounded-2xl border-2 px-3 py-3 transition-all active:scale-95"
+            style={{
+              borderColor: canDaily ? "var(--neon-lime)" : "rgba(255,255,255,0.12)",
+              background: canDaily ? "color-mix(in srgb, #b8ff5f 8%, black)" : "rgba(0,0,0,0.4)",
+              boxShadow: canDaily ? "0 0 20px -6px var(--neon-lime)" : "none",
+            }}>
+            <span className="text-2xl leading-none">🎁</span>
+            <div className="text-left min-w-0 flex-1">
+              <div className="text-[11px] font-black uppercase" style={{ color: canDaily ? "var(--neon-lime)" : "rgba(255,255,255,0.45)" }}>Daily</div>
+              <div className="text-[9px] text-white/50">{canDaily ? "Claim now! 💰" : "tomorrow…"}</div>
+            </div>
+            {canDaily && <span className="shrink-0 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--neon-pink)] text-[9px] font-black animate-pulse shadow-[0_0_8px_var(--neon-pink)]">!</span>}
+          </button>
+        </div>
+
+        {/* Compact 5-icon secondary row */}
+        <div className="grid grid-cols-5 gap-1.5">
           {[
-            { tab: "wheel", label: "Wheel", emoji: "🎡", color: "var(--legendary)", badge: canWheel ? "!" : null, urgent: true },
-            { tab: "daily", label: "Daily", emoji: "🎁", color: "var(--neon-lime)", badge: canDaily ? "!" : null, urgent: true },
-            { tab: "lootbox", label: "Case", emoji: "📦", color: "var(--neon-cyan)", badge: null, urgent: false },
-            { tab: "battlepass", label: "Pass", emoji: "🏅", color: "var(--neon-yellow)", badge: null, urgent: false },
-            { tab: "skins", label: "Skins", emoji: "🎭", color: "var(--neon-pink)", badge: null, urgent: false },
-            { tab: "shop", label: save.premiumPass ? "Premium" : "Shop", emoji: save.premiumPass ? "👑" : "💰", color: "var(--legendary)", badge: null, urgent: false },
-            { tab: "leaderboard", label: "Leaders", emoji: "🏆", color: "var(--neon-cyan)", badge: null, urgent: false },
-            { tab: "achievements", label: "Goals", emoji: "🎯", color: "var(--neon-purple)", badge: `${save.unlockedAchievements?.length ?? 0}/${ACHIEVEMENTS.length}`, urgent: false },
+            { tab: "lootbox", emoji: "📦", label: "Case", color: "var(--neon-cyan)" },
+            { tab: "battlepass", emoji: "🏅", label: "Pass", color: "var(--neon-yellow)" },
+            { tab: "skins", emoji: "🎭", label: "Skins", color: "var(--neon-pink)" },
+            { tab: "leaderboard", emoji: "🏆", label: "Board", color: "var(--neon-lime)" },
+            { tab: "achievements", emoji: "🎯", label: "Goals", color: "var(--neon-purple)", badge: `${save.unlockedAchievements?.length ?? 0}/${ACHIEVEMENTS.length}` },
           ].map((b) => (
             <button key={b.tab} onClick={() => setModal(b.tab as ModalTab)}
-              className="relative p-2.5 rounded-xl bg-card/90 border-2 hover:scale-105 active:scale-95 transition-all"
-              style={{ borderColor: b.color, boxShadow: `0 3px 0 -1px ${b.color}, 0 0 16px -7px ${b.color}` }}>
-              <div className="text-2xl">{b.emoji}</div>
-              <div className="text-[10px] font-black uppercase">{b.label}</div>
-              {b.badge && (
-                <span className={`absolute -top-1.5 -right-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[9px] font-black border border-black ${b.urgent ? "bg-[var(--neon-pink)] text-white shadow-[0_0_8px_var(--neon-pink)] animate-pulse" : "bg-black/85 text-white/80 border-white/20"}`}>
+              className="relative flex flex-col items-center gap-0.5 py-2.5 px-1 rounded-xl bg-card/90 border active:scale-95 transition-transform"
+              style={{ borderColor: b.color, boxShadow: `0 0 12px -6px ${b.color}` }}>
+              <div className="text-xl leading-none">{b.emoji}</div>
+              <div className="text-[8px] font-black uppercase mt-0.5" style={{ color: b.color }}>{b.label}</div>
+              {"badge" in b && b.badge && (
+                <span className="absolute -top-1 -right-1 flex h-[14px] min-w-[14px] items-center justify-center rounded-full px-0.5 text-[7px] font-black bg-black/85 text-white/80 border border-white/20">
                   {b.badge}
                 </span>
               )}
@@ -468,7 +501,7 @@ function Index() {
         </div>
       </div>
 
-      {modal && <Modal save={save} onChange={setSave} onClose={() => setModal(null)} tab={modal} />}
+      {modal && <Modal save={save} onChange={setSave} onClose={() => setModal(null)} tab={modal} isLoggedIn={auth.isLoggedIn} onLoginRequest={() => { setModal(null); setShowAuth(true); }} />}
       {showAuth && <AuthModal auth={auth} onClose={() => setShowAuth(false)} />}
 
       {/* First-run onboarding — quick, dismissible, shown once */}

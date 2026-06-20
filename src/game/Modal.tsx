@@ -13,6 +13,8 @@ interface Props {
   onChange: (s: SaveData) => void;
   onClose: () => void;
   tab: "shop" | "skins" | "lootbox" | "wheel" | "battlepass" | "daily" | "leaderboard" | "achievements";
+  isLoggedIn?: boolean;
+  onLoginRequest?: () => void;
 }
 
 const MEDALS = ["🥇", "🥈", "🥉"];
@@ -30,18 +32,23 @@ const PASS_TIERS = Array.from({ length: 10 }, (_, i) => ({
   reward: i === 9 ? { type: "skin", id: "skibidi", emoji: "🚽" } : i % 3 === 2 ? { type: "gems", amount: 25, emoji: "💎" } : { type: "coins", amount: 100, emoji: "🪙" },
 }));
 
-export function Modal({ save, onChange, onClose, tab }: Props) {
+export function Modal({ save, onChange, onClose, tab, isLoggedIn, onLoginRequest }: Props) {
   const [lbView, setLbView] = useState<"online" | "local">("online");
   const [online, setOnline] = useState<LeaderboardRow[] | null>(null);
   const [onlineLoading, setOnlineLoading] = useState(false);
   const [dailyClaimed, setDailyClaimed] = useState<{ coins: number; gems: number } | null>(null);
 
-  useEffect(() => {
-    if (tab !== "leaderboard" || lbView !== "online" || online !== null) return;
+  const loadOnlineLeaderboard = () => {
     setOnlineLoading(true);
+    setOnline(null);
     fetchLeaderboard()
       .then(setOnline)
       .finally(() => setOnlineLoading(false));
+  };
+
+  useEffect(() => {
+    if (tab !== "leaderboard" || lbView !== "online" || online !== null) return;
+    loadOnlineLeaderboard();
   }, [tab, lbView, online]);
 
   const buySkin = (id: string, price: number) => {
@@ -305,7 +312,26 @@ export function Modal({ save, onChange, onClose, tab }: Props) {
 
             {lbView === "online" && (
               <>
-                <div className="text-center text-xs text-white/60 mb-1">global top goons 💀 (highscore)</div>
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-xs text-white/60">global top goons 💀</span>
+                  <button onClick={loadOnlineLeaderboard} disabled={onlineLoading}
+                    className="px-2.5 py-1 rounded-full border border-[var(--neon-cyan)]/40 text-[10px] font-black neon-text-cyan disabled:opacity-40 active:scale-95 transition-transform">
+                    {onlineLoading ? "…" : "↻ REFRESH"}
+                  </button>
+                </div>
+
+                {!isLoggedIn && (
+                  <button onClick={onLoginRequest}
+                    className="flex items-center gap-2 p-2.5 rounded-xl border-2 border-[var(--neon-cyan)]/40 bg-[var(--neon-cyan)]/5 mb-1 active:scale-95 transition-transform w-full text-left">
+                    <span className="text-base">🔓</span>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[10px] font-black neon-text-cyan">LOGIN TO APPEAR HERE</div>
+                      <div className="text-[9px] text-white/45">your highscore will be uploaded after login</div>
+                    </div>
+                    <span className="text-[10px] font-black neon-text-cyan shrink-0">→</span>
+                  </button>
+                )}
+
                 {onlineLoading && <div className="text-center text-white/50 py-8 animate-pulse">lade bestenliste…</div>}
                 {!onlineLoading && online && online.length === 0 && (
                   <div className="text-center text-white/50 py-8">noch keine online-scores — sei der/die erste 🔥</div>
@@ -316,14 +342,14 @@ export function Modal({ save, onChange, onClose, tab }: Props) {
                     <div key={i}
                       className={`flex items-center gap-3 p-2 rounded-lg border-2 ${isYou ? "border-[var(--neon-cyan)] bg-[var(--neon-cyan)]/10" : "border-white/10 bg-black/40"}`}>
                       <div className="text-xl w-8 text-center font-black">
-                        {MEDALS[i] ?? <span className="text-white/60 text-sm">#{i + 1}</span>}
+                        {i < 3 ? MEDALS[i] : <span className="text-white/60 text-sm">#{i + 1}</span>}
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="text-sm font-black text-white truncate">
                           {e.username} {isYou && <span className="text-[10px] neon-text-cyan">(YOU)</span>}
                         </div>
                       </div>
-                      <div className="text-lg font-black neon-text-yellow">{e.high_score}</div>
+                      <div className="text-lg font-black neon-text-yellow tabular-nums">{e.high_score.toLocaleString()}</div>
                     </div>
                   );
                 })}
@@ -342,7 +368,7 @@ export function Modal({ save, onChange, onClose, tab }: Props) {
                     <div key={i}
                       className={`flex items-center gap-3 p-2 rounded-lg border-2 ${isYou ? "border-[var(--neon-lime)] bg-[var(--neon-lime)]/10" : "border-white/10 bg-black/40"}`}>
                       <div className="text-xl w-8 text-center font-black">
-                        {MEDALS[i] ?? <span className="text-white/60 text-sm">#{i + 1}</span>}
+                        {i < 3 ? MEDALS[i] : <span className="text-white/60 text-sm">#{i + 1}</span>}
                       </div>
                       <div className="text-3xl">{e.skin}</div>
                       <div className="flex-1 min-w-0">
@@ -351,7 +377,7 @@ export function Modal({ save, onChange, onClose, tab }: Props) {
                         </div>
                         <div className="text-[10px] text-white/60">💀 {e.kills} · ⏱ {e.time}s</div>
                       </div>
-                      <div className="text-lg font-black neon-text-yellow">{e.score}</div>
+                      <div className="text-lg font-black neon-text-yellow tabular-nums">{e.score.toLocaleString()}</div>
                     </div>
                   );
                 })}
