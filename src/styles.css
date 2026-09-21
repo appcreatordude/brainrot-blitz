@@ -45,6 +45,9 @@
   --animate-drift: drift 7s ease-in-out infinite;
   --animate-sheen: sheen 2.8s ease-in-out infinite;
   --animate-title-glow: titleGlow 3s ease-in-out infinite;
+  --animate-rise: riseIn 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-float-y: floatY 3.2s ease-in-out infinite;
+  --animate-ring-spin: ringSpin 14s linear infinite;
 }
 
 :root {
@@ -134,6 +137,17 @@
 @keyframes wheelGlow {
   0%, 100% { box-shadow: 0 0 24px -4px var(--neon-pink), inset 0 0 18px rgba(0,0,0,0.6); }
   50% { box-shadow: 0 0 44px -2px var(--neon-cyan), inset 0 0 18px rgba(0,0,0,0.6); }
+}
+@keyframes riseIn {
+  0% { opacity: 0; transform: translateY(16px) scale(0.97); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes floatY {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+@keyframes ringSpin {
+  to { transform: rotate(360deg); }
 }
 
 @layer base {

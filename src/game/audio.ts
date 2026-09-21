@@ -16,6 +16,22 @@ export function ensureCtx(): AudioContext | null {
 
 const getCtx = () => (muted ? null : ensureCtx());
 
+/** Kurzer gefilterter Noise-Burst (Percussion/Impact/Industrial-Crack). */
+function noiseBurst(c: AudioContext, dur: number, filter: BiquadFilterType, freq: number, gain: number) {
+  const len = Math.max(1, Math.floor(c.sampleRate * dur));
+  const buf = c.createBuffer(1, len, c.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len); // Decay
+  const n = c.createBufferSource(); n.buffer = buf;
+  const f = c.createBiquadFilter(); f.type = filter; f.frequency.value = freq;
+  const g = c.createGain();
+  const now = c.currentTime;
+  g.gain.setValueAtTime(gain, now);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+  n.connect(f).connect(g).connect(c.destination);
+  n.start(now); n.stop(now + dur);
+}
+
 /** Global mute state (persisted). When muted, getCtx() returns null → all sfx no-op. */
 export const audioState = {
   get muted() { return muted; },
@@ -35,21 +51,35 @@ export function haptic(pattern: number | number[]) {
 export const sfx = {
   shoot() {
     const c = getCtx(); if (!c) return;
+    const now = c.currentTime;
     const o = c.createOscillator(); const g = c.createGain();
-    o.type = "square"; o.frequency.setValueAtTime(800, c.currentTime);
-    o.frequency.exponentialRampToValueAtTime(200, c.currentTime + 0.08);
-    g.gain.setValueAtTime(0.05, c.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.1);
-    o.connect(g).connect(c.destination); o.start(); o.stop(c.currentTime + 0.1);
+    o.type = "square"; o.frequency.setValueAtTime(700, now);
+    o.frequency.exponentialRampToValueAtTime(160, now + 0.07);
+    g.gain.setValueAtTime(0.06, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    o.connect(g).connect(c.destination); o.start(now); o.stop(now + 0.09);
+    // kurzer Noise-Crack obendrauf (mehr "Knall")
+    noiseBurst(c, 0.035, "highpass", 1300, 0.05);
   },
   hit() {
     const c = getCtx(); if (!c) return;
+    const now = c.currentTime;
+    // tiefer Sub-Thump für Wucht
     const o = c.createOscillator(); const g = c.createGain();
-    o.type = "sawtooth"; o.frequency.setValueAtTime(150, c.currentTime);
-    o.frequency.exponentialRampToValueAtTime(50, c.currentTime + 0.1);
-    g.gain.setValueAtTime(0.1, c.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.12);
-    o.connect(g).connect(c.destination); o.start(); o.stop(c.currentTime + 0.12);
+    o.type = "sine"; o.frequency.setValueAtTime(125, now);
+    o.frequency.exponentialRampToValueAtTime(38, now + 0.14);
+    g.gain.setValueAtTime(0.24, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    o.connect(g).connect(c.destination); o.start(now); o.stop(now + 0.17);
+    // verzerrter Saw-Layer (Crunch)
+    const o2 = c.createOscillator(); const g2 = c.createGain();
+    o2.type = "sawtooth"; o2.frequency.setValueAtTime(180, now);
+    o2.frequency.exponentialRampToValueAtTime(60, now + 0.1);
+    g2.gain.setValueAtTime(0.12, now);
+    g2.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    o2.connect(g2).connect(c.destination); o2.start(now); o2.stop(now + 0.11);
+    // Noise-Impact (Treffer fühlt sich "fett" an)
+    noiseBurst(c, 0.09, "lowpass", 2400, 0.2);
   },
   xp() {
     const c = getCtx(); if (!c) return;

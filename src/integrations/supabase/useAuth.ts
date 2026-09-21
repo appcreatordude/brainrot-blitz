@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "./client";
+import { t } from "@/game/i18n";
 
 /**
  * Client-seitiger Auth-Hook für Brainrot Blitz.
@@ -50,8 +51,8 @@ export function useAuth() {
         "is_username_available",
         { name: username },
       );
-      if (checkErr) throw new Error("Konnte Benutzername nicht prüfen. Versuch es nochmal.");
-      if (available === false) throw new Error("Benutzername bereits vergeben.");
+      if (checkErr) throw new Error(t("auth.errUsernameCheck"));
+      if (available === false) throw new Error(t("auth.errUsernameTaken"));
 
       const { data, error } = await supabase.auth.signUp({
         email,
@@ -85,10 +86,10 @@ export function useAuth() {
 
 function translateAuthError(message: string): string {
   const m = message.toLowerCase();
-  if (m.includes("invalid login credentials")) return "E-Mail oder Passwort falsch.";
+  if (m.includes("invalid login credentials")) return t("auth.errCreds");
   if (m.includes("already registered") || m.includes("already been registered"))
-    return "Diese E-Mail ist bereits registriert. Bitte einloggen.";
-  if (m.includes("password")) return "Passwort zu kurz (min. 8 Zeichen).";
-  if (m.includes("email")) return "Ungültige E-Mail-Adresse.";
+    return t("auth.errExists");
+  if (m.includes("password")) return t("auth.errPass");
+  if (m.includes("email")) return t("auth.errEmail");
   return message;
 }

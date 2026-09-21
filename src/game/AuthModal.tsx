@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { useAuth } from "@/integrations/supabase/useAuth";
 import { sfx } from "./audio";
+import { t } from "./i18n";
 
 interface Props {
   auth: ReturnType<typeof useAuth>;
@@ -30,7 +31,7 @@ export function AuthModal({ auth, onClose }: Props) {
       } else {
         const { needsEmailConfirm } = await auth.signUp(email.trim(), password, username.trim());
         if (needsEmailConfirm) {
-          setInfo("Account erstellt! Bitte E-Mail bestätigen, dann einloggen.");
+          setInfo(t("auth.confirmMail"));
           setMode("login");
         } else {
           sfx.reward();
@@ -38,7 +39,7 @@ export function AuthModal({ auth, onClose }: Props) {
         }
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Etwas ist schiefgelaufen.");
+      setError(err instanceof Error ? err.message : t("auth.errGeneric"));
     } finally {
       setBusy(false);
     }
@@ -49,16 +50,16 @@ export function AuthModal({ auth, onClose }: Props) {
       <div className="w-full max-w-sm bg-card rounded-2xl border-4 border-[var(--neon-cyan)] shadow-[0_0_60px_var(--neon-cyan)] p-5">
         <div className="flex justify-between items-center mb-4">
           <div>
-            <div className="text-[10px] font-black tracking-[0.3em] text-muted-foreground">BRAINROT ACCOUNT</div>
+            <div className="text-[10px] font-black tracking-[0.3em] text-muted-foreground">{t("auth.account")}</div>
             <h2 className="text-2xl font-black neon-text-cyan uppercase">
-              {mode === "login" ? "Einloggen" : "Registrieren"}
+              {mode === "login" ? t("auth.login") : t("auth.register")}
             </h2>
           </div>
           <button onClick={onClose} className="w-8 h-8 rounded-full bg-black border border-[var(--neon-cyan)] text-white">✕</button>
         </div>
 
         <div className="text-xs text-white/60 mb-4">
-          Sichere deinen Fortschritt 💾 und kämpf dich in die Online-Bestenliste 🏆
+          {t("auth.subtitle")}
         </div>
 
         <form onSubmit={submit} className="flex flex-col gap-3">
@@ -67,7 +68,7 @@ export function AuthModal({ auth, onClose }: Props) {
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="Spielername (3-20 Zeichen)"
+              placeholder={t("auth.username")}
               autoComplete="username"
               minLength={3}
               maxLength={20}
@@ -79,7 +80,7 @@ export function AuthModal({ auth, onClose }: Props) {
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="E-Mail"
+            placeholder={t("auth.email")}
             autoComplete="email"
             required
             className="w-full rounded-xl bg-black/50 border-2 border-[var(--neon-purple)] px-4 py-3 text-sm font-bold text-white outline-none focus:border-[var(--neon-cyan)]"
@@ -88,7 +89,7 @@ export function AuthModal({ auth, onClose }: Props) {
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="Passwort (min. 8 Zeichen)"
+            placeholder={t("auth.password")}
             autoComplete={mode === "login" ? "current-password" : "new-password"}
             minLength={8}
             required
@@ -99,7 +100,7 @@ export function AuthModal({ auth, onClose }: Props) {
           {info && <div className="text-xs font-bold text-[var(--neon-lime)] text-center">{info}</div>}
 
           <button type="submit" disabled={busy} className="chaos-btn py-4 text-lg active:[&]:chaos-btn-active disabled:opacity-50">
-            {busy ? "..." : mode === "login" ? "EINLOGGEN 🔓" : "ACCOUNT ERSTELLEN 🚀"}
+            {busy ? "..." : mode === "login" ? t("auth.loginBtn") : t("auth.registerBtn")}
           </button>
         </form>
 
@@ -107,7 +108,7 @@ export function AuthModal({ auth, onClose }: Props) {
           onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(null); setInfo(null); }}
           className="mt-4 w-full text-center text-xs text-white/60 underline"
         >
-          {mode === "login" ? "Noch kein Account? Jetzt registrieren" : "Schon ein Account? Einloggen"}
+          {mode === "login" ? t("auth.toRegister") : t("auth.toLogin")}
         </button>
       </div>
     </div>

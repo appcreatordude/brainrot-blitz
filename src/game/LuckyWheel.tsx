@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { SaveData } from "./types";
+import { isPremiumActive } from "./types";
 import { sfx, haptic, spinTicks } from "./audio";
 import { RewardBurst } from "./RewardBurst";
 
@@ -54,7 +55,7 @@ export function LuckyWheel({ save, onChange }: Props) {
   const now = Date.now();
   const sinceFree = now - (save.lastWheelSpin || 0);
   const canFree = sinceFree >= COOLDOWN;
-  const premiumCoins = save.premiumPass;
+  const premiumCoins = isPremiumActive(save);
 
   const conic = SEGMENTS
     .map((s, i) => `${s.color} ${i * SEG}deg ${(i + 1) * SEG}deg`)

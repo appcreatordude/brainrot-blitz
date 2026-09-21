@@ -12,14 +12,25 @@ export interface MapTheme {
 
 export interface MapProp { emoji: string; size: number; }
 
+// Drifting atmospheric particle layer — purely additive ambience, unique per map.
+export interface MapAmbient {
+  emojis: string[]; // particle glyphs (picked deterministically per cell)
+  fall: number;     // vertical drift px/s (negative = rises)
+  sway: number;     // horizontal sway amplitude (px)
+  size: number;     // base font size
+  alpha: number;    // base opacity
+  twinkle?: boolean; // pulse opacity over time (stars/sparks)
+}
+
 export interface GameMap {
   id: string;
   name: string;
   emoji: string;
   desc: string;
   theme: MapTheme;
-  deco: string[];     // small scattered emojis (ambient)
-  props: MapProp[];   // big landmark objects scattered across the world
+  deco: string[];      // small scattered emojis (ambient ground layer)
+  props: MapProp[];    // big landmark objects scattered across the world
+  ambient?: MapAmbient; // drifting overhead particle layer
 }
 
 export const MAPS: GameMap[] = [
@@ -27,7 +38,7 @@ export const MAPS: GameMap[] = [
     id: "streets",
     name: "Ohio Streets",
     emoji: "🏙️",
-    desc: "Cursed city blocks — houses, cars, chaos.",
+    desc: "Cursed city blocks — neon, sirens, chaos.",
     theme: {
       bg: "rgba(15, 8, 30, 1)",
       bounds: "#ff5fa0",
@@ -37,13 +48,17 @@ export const MAPS: GameMap[] = [
       dot: "rgba(184,255,95,0.55)",
       faceHue: 300,
     },
-    deco: ["🚽", "💀", "🗿", "🚦", "🪧", "📺", "🧠", "🚧", "🦷", "🕳️", "📦", "🛹"],
+    deco: ["🚽", "💀", "🗿", "🚦", "🪧", "📺", "🧠", "🚧", "🦷", "🕳️", "📦", "🛹", "🛞", "🧯", "🚬", "🥤"],
     props: [
       { emoji: "🏠", size: 76 }, { emoji: "🏢", size: 92 }, { emoji: "🏚️", size: 74 },
-      { emoji: "🏬", size: 88 }, { emoji: "🚗", size: 50 }, { emoji: "🚕", size: 50 },
-      { emoji: "🚙", size: 52 }, { emoji: "🚒", size: 56 }, { emoji: "⛽", size: 60 },
-      { emoji: "🗽", size: 96 },
+      { emoji: "🏬", size: 88 }, { emoji: "🏗️", size: 90 }, { emoji: "🏨", size: 94 },
+      { emoji: "🚗", size: 50 }, { emoji: "🚕", size: 50 }, { emoji: "🚙", size: 52 },
+      { emoji: "🚒", size: 56 }, { emoji: "🚓", size: 54 }, { emoji: "🚌", size: 60 },
+      { emoji: "⛽", size: 60 }, { emoji: "🗽", size: 96 }, { emoji: "🎡", size: 92 },
+      { emoji: "🚏", size: 48 }, { emoji: "🏪", size: 78 },
     ],
+    // Glowing embers + ash rising off the burning city
+    ambient: { emojis: ["🔥", "✦", "💨"], fall: -26, sway: 14, size: 16, alpha: 0.16, twinkle: true },
   },
   {
     id: "forest",
@@ -59,12 +74,16 @@ export const MAPS: GameMap[] = [
       dot: "rgba(255,235,120,0.5)",
       faceHue: 130,
     },
-    deco: ["🍄", "🌿", "🍂", "🪵", "🐛", "🦋", "🌰", "🪲", "🐝", "🍃"],
+    deco: ["🍄", "🌿", "🍂", "🪵", "🐛", "🦋", "🌰", "🪲", "🐝", "🍃", "🐌", "🪺", "🍁", "🦌", "🐗"],
     props: [
       { emoji: "🌲", size: 90 }, { emoji: "🌳", size: 92 }, { emoji: "🌴", size: 88 },
-      { emoji: "🪨", size: 60 }, { emoji: "🍄", size: 64 }, { emoji: "🏕️", size: 80 },
-      { emoji: "🪵", size: 56 }, { emoji: "🌵", size: 72 },
+      { emoji: "🎄", size: 86 }, { emoji: "🪨", size: 60 }, { emoji: "🍄", size: 64 },
+      { emoji: "🏕️", size: 80 }, { emoji: "🛖", size: 78 }, { emoji: "🪵", size: 56 },
+      { emoji: "🌵", size: 72 }, { emoji: "⛲", size: 74 }, { emoji: "🦣", size: 96 },
+      { emoji: "🗿", size: 70 },
     ],
+    // Leaves + fireflies drifting down through the canopy
+    ambient: { emojis: ["🍂", "🍃", "🍁", "✨"], fall: 34, sway: 26, size: 18, alpha: 0.2 },
   },
   {
     id: "galaxy",
@@ -80,12 +99,16 @@ export const MAPS: GameMap[] = [
       dot: "rgba(120,234,255,0.6)",
       faceHue: 250,
     },
-    deco: ["⭐", "🌟", "✨", "☄️", "🌠", "🛰️", "👾", "💫", "🔭", "🪧"],
+    deco: ["⭐", "🌟", "✨", "☄️", "🌠", "🛰️", "👾", "💫", "🔭", "🪧", "🛸", "🪨", "🌑", "🧊", "🔮"],
     props: [
       { emoji: "🪐", size: 98 }, { emoji: "🌍", size: 88 }, { emoji: "🌕", size: 78 },
-      { emoji: "🛸", size: 64 }, { emoji: "🚀", size: 70 }, { emoji: "🛰️", size: 60 },
-      { emoji: "☄️", size: 58 }, { emoji: "🌟", size: 54 },
+      { emoji: "🌑", size: 76 }, { emoji: "🪨", size: 58 }, { emoji: "🛸", size: 64 },
+      { emoji: "🚀", size: 70 }, { emoji: "🛰️", size: 60 }, { emoji: "☄️", size: 58 },
+      { emoji: "🌟", size: 54 }, { emoji: "🛎️", size: 56 }, { emoji: "🔭", size: 72 },
+      { emoji: "👽", size: 64 },
     ],
+    // Slow-rising stardust + twinkling stars
+    ambient: { emojis: ["✨", "⭐", "💫", "❄️"], fall: -10, sway: 10, size: 15, alpha: 0.22, twinkle: true },
   },
 ];
 

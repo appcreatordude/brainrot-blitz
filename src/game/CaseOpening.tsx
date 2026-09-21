@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { RARITY_COLOR } from "./data";
 import type { SaveData, Rarity } from "./types";
+import { isPremiumActive } from "./types";
 import { sfx, haptic, spinTicks } from "./audio";
 import { RewardBurst } from "./RewardBurst";
 
@@ -49,7 +50,7 @@ export function CaseOpening({ save, onChange }: Props) {
     if (phase === "spinning" || save.gems < COST) return;
 
     // Real odds (premium adds the 5% Glitch Relic + Ohio Crown skin chance).
-    const odds = save.premiumPass ? [53, 27, 12, 3, 5] : [60, 25, 12, 3, 0];
+    const odds = isPremiumActive(save) ? [53, 27, 12, 3, 5] : [60, 25, 12, 3, 0];
     const winIdx = pick(odds);
     const winner = PULLS[winIdx];
 
@@ -144,9 +145,9 @@ export function CaseOpening({ save, onChange }: Props) {
         {phase === "done" ? "OPEN AGAIN" : "OPEN CASE"} · 💎 {COST}
       </button>
       <div className="mt-2 text-[10px] text-white/50">
-        odds: {save.premiumPass ? "common 53 · rare 27 · epic 12 · legendary 3 · 👑relic 5" : "common 60 · rare 25 · epic 12 · legendary 3"}
+        odds: {isPremiumActive(save) ? "common 53 · rare 27 · epic 12 · legendary 3 · 👑relic 5" : "common 60 · rare 25 · epic 12 · legendary 3"}
       </div>
-      {!save.premiumPass && <div className="mt-1 text-[11px] font-black neon-text-yellow">👑 Premium unlocks the 5% GLITCH RELIC + Ohio Crown skin</div>}
+      {!isPremiumActive(save) && <div className="mt-1 text-[11px] font-black neon-text-yellow">👑 Premium unlocks the 5% GLITCH RELIC + Ohio Crown skin</div>}
     </div>
   );
 }

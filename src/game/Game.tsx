@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { ENEMIES, UPGRADES, CHAOS_EVENTS, RARITY_COLOR, type EnemyDef, type EnemyBehavior } from "./data";
+import { ENEMIES, BOSS_ROSTER, UPGRADES, RARITY_COLOR, upgradeDesc, chaosEvents, bossAnnounceFor, type EnemyDef, type EnemyBehavior, type BossPattern } from "./data";
 import { defaultStats, type PlayerStats, type Upgrade, type SaveData } from "./types";
+import { applyMetaUpgrades, getCoinMultiplier, getStartRevives } from "./metaUpgrades";
+import { applyItems, rollRunDrops, itemDef, type OwnedItem, type ItemSlot } from "./items";
+import { applyBoosters, boostCoinMult, boostRevives } from "./boosters";
+import { t } from "./i18n";
+import { music } from "./music";
 import { sfx, audioState, haptic } from "./audio";
 import type { GameMap } from "./maps";
 import type { GameMode } from "./modes";
@@ -15,6 +20,8 @@ interface Enemy {
   dashTimer: number; dashVel: Vec; dashState: "idle" | "wind" | "dash"; // for dasher
   flash: number; // hit flash 0..1
   isBoss?: boolean;
+  bossPattern?: BossPattern;
+  bossAnnounce?: string;
 }
 interface EnemyBullet { pos: Vec; vel: Vec; life: number; dmg: number; emoji: string; rot: number; }
 interface Bullet { pos: Vec; vel: Vec; dmg: number; life: number; crit: boolean; emoji: string; rot: number; rotSpeed: number; trail: Vec[]; color: string; }
@@ -24,7 +31,7 @@ interface FloatText { pos: Vec; text: string; life: number; maxLife?: number; co
 
 interface Props {
   save: SaveData;
-  onEnd: (score: number, coins: number, time: number, kills: number, gemsEarned: number) => void;
+  onEnd: (score: number, coins: number, time: number, kills: number, gemsEarned: number, bossesKilled: number, drops: OwnedItem[]) => void;
   onClip: (frames: string[]) => void;
   skin: string;
   gems: number;
@@ -32,31 +39,33 @@ interface Props {
   onSpendGems: (n: number) => boolean;
   map: GameMap;
   mode: GameMode;
+  /** Pre-run boosters armed for this run (ids). */
+  boosts?: string[];
 }
 
 const REVIVE_COST = 25;
 
-interface WorldProp { x: number; y: number; emoji: string; size: number; }
+interface WorldProp { x: number; y: number; emoji: string; size: number; r: number; }
 
-// Deterministic-ish scatter of big landmark props (houses/trees/planets) across
-// the world so each map feels populated. Built once per run; purely decorative
-// (no collision) to keep movement and the naive chase-AI smooth.
+// Deterministic scatter of SOLID landmark props (houses/trees/planets) across the
+// world — der Spieler kann nicht hindurch und muss ausweichen. `r` = Kollisionsradius.
+// Bewusst nicht zu dicht, damit Bewegung & Ausweichen sich gut anfühlen.
 function buildProps(map: GameMap, worldW: number, worldH: number): WorldProp[] {
   if (map.props.length === 0) return [];
   const out: WorldProp[] = [];
-  const spacing = 470;
+  const spacing = 600;
   const cx = worldW / 2, cy = worldH / 2;
   let n = 0;
   for (let gx = spacing * 0.6; gx < worldW - 200; gx += spacing) {
     for (let gy = spacing * 0.6; gy < worldH - 200; gy += spacing) {
       n++;
       const h = ((gx * 73856093) ^ (gy * 19349663) ^ (n * 83492791)) >>> 0;
-      if (h % 100 < 22) continue; // gaps so it's not a perfect lattice
+      if (h % 100 < 28) continue; // mehr Lücken → weniger, klarere Hindernisse
       const x = gx + ((h >>> 3) % 220) - 110;
       const y = gy + ((h >>> 9) % 220) - 110;
-      if (Math.hypot(x - cx, y - cy) < 560) continue; // keep the spawn area clear
+      if (Math.hypot(x - cx, y - cy) < 560) continue; // Spawn-Bereich frei halten
       const prop = map.props[h % map.props.length];
-      out.push({ x, y, emoji: prop.emoji, size: prop.size });
+      out.push({ x, y, emoji: prop.emoji, size: prop.size, r: prop.size * 0.4 });
     }
   }
   return out;
@@ -66,7 +75,10 @@ const CANVAS_W = 800;
 const CANVAS_H = 1200;
 const WORLD_W = 2800;
 const WORLD_H = 3600;
-const CAMERA_ZOOM = 0.72;
+// PC erkennen → weniger stark zoomen (mehr Übersicht); Handy: kompakter, damit nichts winzig wird.
+const IS_DESKTOP = typeof window !== "undefined"
+  && !!window.matchMedia?.("(min-width: 1024px) and (pointer: fine)")?.matches;
+const CAMERA_ZOOM = IS_DESKTOP ? 0.56 : 0.66;
 
 const colorWithAlpha = (color: string, alpha: number) => {
   if (!color.startsWith("#")) return color;
@@ -146,11 +158,12 @@ function getEmojiSprite(emoji: string, fontSize: number, glowColor?: string): HT
   return cv;
 }
 
-export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }: Props) {
+export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode, boosts }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const minimapRef = useRef<HTMLCanvasElement>(null);
   const [paused, setPaused] = useState(false);
   const [levelUpChoices, setLevelUpChoices] = useState<Upgrade[] | null>(null);
+  const [rerollCount, setRerollCount] = useState(0);
   const [hud, setHud] = useState({ hp: 100, maxHp: 100, level: 1, xp: 0, xpNeeded: 5, time: 0, kills: 0, coins: 0, wave: 1, waveXp: 0, lastXp: 0, lastXpAt: -10, combo: 0, comboTime: 0 });
   const [chaosBanner, setChaosBanner] = useState<string | null>(null);
   const [screenShake, setScreenShake] = useState(0);
@@ -161,7 +174,8 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
   const state = useRef({
     player: { pos: { x: WORLD_W / 2, y: WORLD_H / 2 } },
     camera: { x: WORLD_W / 2 - CANVAS_W / 2, y: WORLD_H / 2 - CANVAS_H / 2 },
-    stats: defaultStats(),
+    // Start-Stats: Basis → Meta-Upgrades → Ausrüstung → Booster.
+    stats: (() => { const st = defaultStats(); applyMetaUpgrades(st, save.metaUpgrades); applyItems(st, save.equipped, save.inventory); applyBoosters(st, boosts); st.armor = Math.min(0.9, st.armor); st.hp = st.maxHp; return st; })(),
     enemies: [] as Enemy[],
     bullets: [] as Bullet[],
     enemyBullets: [] as EnemyBullet[],
@@ -183,9 +197,13 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
     bossTimer: mode.firstBoss, // first boss timing comes from the mode
     bossesKilled: 0,
     revivesUsed: 0, // gem revives spent this run (cap enforced below)
+    freeRevives: getStartRevives(save.metaUpgrades) + boostRevives(boosts), // Meta + Booster
     regenAcc: 0,
     iframes: 0,
     hitFlash: 0,
+    aimAngle: 0,    // Richtung, in die die Waffe zeigt
+    recoil: 0,      // 0..1 Rückstoß, klingt ab
+    muzzleFlash: 0, // Mündungsfeuer-Timer
     lastFrame: 0,
     alive: true,
     pausedRef: false,
@@ -209,6 +227,8 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
   // for the whole game instead of tearing down whenever the parent re-renders
   // (onEnd is an inline closure → new identity every parent render).
   const onEndRef = useRef(onEnd);
+  const saveRef = useRef(save);
+  const boostsRef = useRef(boosts);
   const onClipRef = useRef(onClip);
   const skinRef = useRef(skin);
   const gemsRef = useRef(gems);
@@ -216,7 +236,22 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
   const mapRef = useRef(map);
   const modeRef = useRef(mode);
   onEndRef.current = onEnd;
+  saveRef.current = save;
+  boostsRef.current = boosts;
   onClipRef.current = onClip;
+
+  // Sichtbare, getragene Ausrüstung am Charakter (Emoji je Slot). Einmal pro Run.
+  const gearRef = useRef<Partial<Record<ItemSlot, string>>>({});
+  {
+    const g: Partial<Record<ItemSlot, string>> = {};
+    for (const slot of Object.keys(save.equipped) as ItemSlot[]) {
+      const uid = save.equipped[slot];
+      const it = uid ? save.inventory.find(i => i.uid === uid) : undefined;
+      const def = it ? itemDef(it.defId) : undefined;
+      if (def) g[slot] = def.emoji;
+    }
+    gearRef.current = g;
+  }
   skinRef.current = skin;
   gemsRef.current = gems;
   onSpendGemsRef.current = onSpendGems;
@@ -229,10 +264,14 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
 
   const finishRun = useCallback(() => {
     const s = state.current;
-    const base = Math.floor(s.time) * 10 + s.kills * 5 + s.bossesKilled * 200;
+    // Balanced scoring: kills & bosses rewarded equally to survival time
+    const base = Math.floor(s.time) * 8 + s.kills * 8 + s.bossesKilled * 300;
     const score = Math.round(base * modeRef.current.scoreMul);
     onClipRef.current(s.clipFrames);
-    onEndRef.current(score, s.coins, Math.floor(s.time), s.kills, s.bossesKilled * 2);
+    // "Golden Touch"-Meta-Upgrade + "Double Coins"-Booster erhöhen die Run-Coins.
+    const coins = Math.round(s.coins * getCoinMultiplier(saveRef.current.metaUpgrades) * boostCoinMult(boostsRef.current));
+    const drops = rollRunDrops(s.bossesKilled, score);
+    onEndRef.current(score, coins, Math.floor(s.time), s.kills, s.bossesKilled * 2, s.bossesKilled, drops);
   }, []);
 
   const doRevive = useCallback(() => {
@@ -277,7 +316,7 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
   const DESPAWN_DIST = 1400; // far-from-player cleanup
   const DESPAWN_DIST2 = DESPAWN_DIST * DESPAWN_DIST;
 
-  const showLevelUp = useCallback(() => {
+  const rollChoices = useCallback((): Upgrade[] => {
     const pool = [...UPGRADES];
     const picks: Upgrade[] = [];
     for (let i = 0; i < 3 && pool.length; i++) {
@@ -290,10 +329,26 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
       picks.push(choice);
       pool.splice(pool.indexOf(choice), 1);
     }
-    setLevelUpChoices(picks);
+    return picks;
+  }, []);
+
+  const showLevelUp = useCallback(() => {
+    setRerollCount(0);
+    setLevelUpChoices(rollChoices());
     sfx.levelUp();
     haptic(30);
-  }, []);
+  }, [rollChoices]);
+
+  // In-run gem sink: re-roll the three upgrade choices. Cost escalates each reroll.
+  const rerollCost = 3 + rerollCount * 3;
+  const rerollUpgrades = () => {
+    if (gems < rerollCost) return;
+    if (!onSpendGemsRef.current(rerollCost)) return;
+    setRerollCount(c => c + 1);
+    setLevelUpChoices(rollChoices());
+    sfx.reward();
+    haptic(20);
+  };
 
   const pickUpgrade = (u: Upgrade) => {
     u.apply(state.current.stats);
@@ -302,6 +357,22 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
 
   // sync paused ref
   useEffect(() => { state.current.pausedRef = paused || !!levelUpChoices; }, [paused, levelUpChoices]);
+
+  // Desktop shortcuts on the level-up screen: 1/2/3 pick, R reroll.
+  useEffect(() => {
+    if (!levelUpChoices) return;
+    const onKey = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if ((k === "1" || k === "2" || k === "3") && levelUpChoices[+k - 1]) {
+        pickUpgrade(levelUpChoices[+k - 1]);
+      } else if (k === "r") {
+        rerollUpgrades();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [levelUpChoices, rerollCount, gems]);
 
   // keyboard
   useEffect(() => {
@@ -344,7 +415,8 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
     });
 
     const triggerChaos = () => {
-      const evt = CHAOS_EVENTS[Math.floor(Math.random() * CHAOS_EVENTS.length)];
+      const events = chaosEvents();
+      const evt = events[Math.floor(Math.random() * events.length)];
       setChaosBanner(evt);
       sfx.chaos();
       setScreenShake(15);
@@ -409,11 +481,14 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
         dashState: "idle",
         flash: 0,
         isBoss,
+        bossPattern: type.bossPattern,
+        bossAnnounce: type.bossAnnounce,
       });
       if (isBoss) {
-        setChaosBanner("👑 MEGA OHIO LORD HAS ARRIVED 👑");
+        const announce = bossAnnounceFor(type);
+        setChaosBanner(announce);
         setScreenShake(20);
-        setTimeout(() => setChaosBanner(null), 2200);
+        setTimeout(() => setChaosBanner(null), 2400);
       }
     };
 
@@ -442,7 +517,8 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
       if (dt > 0) {
         const fps = 1 / dt;
         s.fpsAvg = s.fpsAvg * 0.9 + fps * 0.1;
-        const target = s.fpsAvg < 40 ? 0.45 : s.fpsAvg < 50 ? 0.7 : 1;
+        let target = s.fpsAvg < 40 ? 0.45 : s.fpsAvg < 50 ? 0.7 : 1;
+        if (saveRef.current.perfMode) target = Math.min(target, 0.55); // Performance-Modus: Effekte drosseln
         s.perfScale += (target - s.perfScale) * Math.min(1, dt * 1.5);
       }
 
@@ -477,8 +553,23 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
         const len = Math.hypot(mx, my);
         if (len > 1) { mx /= len; my /= len; }
         if (s.gravityFlip > 0) { mx = -mx; my = -my; }
-        s.player.pos.x = Math.max(20, Math.min(WORLD_W - 20, s.player.pos.x + mx * s.stats.speed * dt));
-        s.player.pos.y = Math.max(20, Math.min(WORLD_H - 20, s.player.pos.y + my * s.stats.speed * dt));
+        s.player.pos.x += mx * s.stats.speed * dt;
+        s.player.pos.y += my * s.stats.speed * dt;
+        // Kollision mit soliden Props — Spieler wird herausgedrückt (gleitet außen entlang)
+        const PR = 22;
+        for (const p of worldProps) {
+          const dx = s.player.pos.x - p.x, dy = s.player.pos.y - p.y;
+          const min = PR + p.r;
+          if (dx > min || dx < -min || dy > min || dy < -min) continue; // schneller AABB-Vorabtest
+          const d = Math.hypot(dx, dy);
+          if (d < min && d > 0.01) {
+            const push = (min - d) / d;
+            s.player.pos.x += dx * push;
+            s.player.pos.y += dy * push;
+          }
+        }
+        s.player.pos.x = Math.max(20, Math.min(WORLD_W - 20, s.player.pos.x));
+        s.player.pos.y = Math.max(20, Math.min(WORLD_H - 20, s.player.pos.y));
 
         // camera follows player (snappy) — zoomed out so more world is visible
         const camTargetX = s.player.pos.x - CANVAS_W / (2 * CAMERA_ZOOM);
@@ -505,13 +596,22 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
           }
         }
 
-        // boss on the mode's cadence — never spawn another while one lives
+        // Boss on the mode's cadence — rotates through BOSS_ROSTER, scaling each loop
         s.bossTimer -= dt;
         if (s.bossTimer <= 0) {
           s.bossTimer = modeRef.current.bossEvery;
           if (!s.bossActive) {
-            const boss = ENEMIES.find(e => e.behavior === "boss");
-            if (boss) spawnEnemy(boss);
+            const rosterIdx = s.bossesKilled % BOSS_ROSTER.length;
+            const loopCount = Math.floor(s.bossesKilled / BOSS_ROSTER.length);
+            const baseBoss = BOSS_ROSTER[rosterIdx];
+            // Each full rotation adds 30% more HP/DMG so late game stays challenging
+            const loopMul = 1 + loopCount * 0.3;
+            const scaledBoss: EnemyDef = {
+              ...baseBoss,
+              hp: Math.round(baseBoss.hp * loopMul),
+              dmg: Math.round(baseBoss.dmg * loopMul),
+            };
+            spawnEnemy(scaledBoss);
           }
         }
 
@@ -520,7 +620,7 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
           s.alive = false;
           sfx.reward();
           haptic([0, 40, 30, 60]);
-          setChaosBanner("⏱️ TIME! GG");
+          setChaosBanner(t("game.timeGG"));
           setScreenShake(16);
           setTimeout(() => finishRun(), 900);
         }
@@ -536,6 +636,8 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
         }
         s.iframes = Math.max(0, s.iframes - dt);
         s.hitFlash = Math.max(0, s.hitFlash - dt * 3);
+        s.recoil = Math.max(0, s.recoil - dt * 6);
+        s.muzzleFlash = Math.max(0, s.muzzleFlash - dt);
 
         // auto attack: find nearest enemy
         s.attackTimer -= dt;
@@ -550,6 +652,13 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
           }
           if (nearest) {
             const baseAng = Math.atan2(nearest.pos.y - s.player.pos.y, nearest.pos.x - s.player.pos.x);
+            s.aimAngle = baseAng;       // Waffe richtet sich zum Ziel
+            s.recoil = 1;               // Rückstoß
+            s.muzzleFlash = 0.07;       // Mündungsfeuer
+            // Projektile entstehen am Waffenlauf (Muzzle), nicht im Charakterzentrum.
+            const MUZZLE = 46;
+            const mx = s.player.pos.x + Math.cos(baseAng) * MUZZLE;
+            const my = s.player.pos.y + Math.sin(baseAng) * MUZZLE;
             const spread = 0.25;
             const BULLET_EMOJIS = ["🚽","💀","🗿","🤡","👽","🦷","🍑","👁️","🧠","💩"];
             const BULLET_COLORS = ["#ff5fa0","#5feaff","#b8ff5f","#ffd35f","#c97aff"];
@@ -557,8 +666,8 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
               const a = baseAng + (i - (s.stats.projectiles - 1) / 2) * spread;
               const crit = Math.random() < s.stats.critChance;
               s.bullets.push({
-                pos: { ...s.player.pos },
-                vel: { x: Math.cos(a) * 520, y: Math.sin(a) * 520 },
+                pos: { x: mx, y: my },
+                vel: { x: Math.cos(a) * 560, y: Math.sin(a) * 560 },
                 dmg: s.stats.damage * (crit ? 2 : 1),
                 life: 1.4, crit,
                 emoji: crit ? "💥" : BULLET_EMOJIS[Math.floor(Math.random() * BULLET_EMOJIS.length)],
@@ -575,7 +684,7 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
         const hurtPlayer = (raw: number) => {
           if (s.iframes > 0 || !s.alive) return;
           if (Math.random() < s.stats.dodgeChance) {
-            s.floats.push({ pos: { x: s.player.pos.x, y: s.player.pos.y - 40 }, text: "DODGE", life: 0.6, color: "#5feaff", size: 16, vy: -60, vx: 0 });
+            s.floats.push({ pos: { x: s.player.pos.x, y: s.player.pos.y - 40 }, text: t("game.dodge"), life: 0.6, color: "#5feaff", size: 16, vy: -60, vx: 0 });
             return;
           }
           const dmg = raw * (1 - Math.min(0.9, s.stats.armor));
@@ -588,8 +697,25 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
             sfx.death();
             haptic(120);
             setScreenShake(30);
-            // Offer a one-time gem revive if affordable; otherwise end the run.
-            if (s.revivesUsed < 1 && gemsRef.current >= REVIVE_COST) {
+            // 1) Gratis-Revive aus "Second Life"-Meta-Upgrade (automatisch).
+            if (s.freeRevives > 0) {
+              s.freeRevives--;
+              setChaosBanner(t("game.freeRevive"));
+              setTimeout(() => setChaosBanner(null), 2200);
+              setTimeout(() => {
+                const st = state.current;
+                if (st.alive) return;
+                st.alive = true;
+                st.stats.hp = st.stats.maxHp;
+                st.iframes = 3;
+                st.enemies = st.enemies.filter(e => e.isBoss);
+                st.enemyBullets = [];
+                st.combo = 0;
+                sfx.levelUp();
+                haptic(50);
+              }, 500);
+            // 2) Sonst: einmaliger Gem-Revive, falls leistbar.
+            } else if (s.revivesUsed < 1 && gemsRef.current >= REVIVE_COST) {
               setTimeout(() => { if (!state.current.alive) setReviveOpen(true); }, 600);
             } else {
               setTimeout(() => finishRun(), 800);
@@ -650,15 +776,43 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
             e.shootTimer -= dt;
             if (e.shootTimer <= 0) {
               e.shootTimer = s.perfScale < 0.8 ? 2.8 : 2.2;
-              // 6-way spread (was 8) — capped, controlled cadence
-              const nBullets = s.perfScale < 0.7 ? 4 : 6;
-              if (s.enemyBullets.length + nBullets <= MAX_ENEMY_BULLETS) {
-                for (let i = 0; i < nBullets; i++) {
-                  const a = (i / nBullets) * Math.PI * 2 + s.time;
-                  s.enemyBullets.push({
-                    pos: { ...e.pos }, vel: { x: Math.cos(a) * 220, y: Math.sin(a) * 220 },
-                    life: 3.5, dmg: e.dmg * 0.5, emoji: "💀", rot: a,
-                  });
+              const pattern = e.bossPattern ?? "spread";
+              if (pattern === "spiral") {
+                // Rotating spiral — fast rotation, narrow spread
+                const nBullets = s.perfScale < 0.7 ? 3 : 5;
+                if (s.enemyBullets.length + nBullets <= MAX_ENEMY_BULLETS) {
+                  for (let i = 0; i < nBullets; i++) {
+                    const a = (i / nBullets) * Math.PI * 2 + s.time * 2.8;
+                    s.enemyBullets.push({ pos: { ...e.pos }, vel: { x: Math.cos(a) * 250, y: Math.sin(a) * 250 }, life: 3.5, dmg: e.dmg * 0.45, emoji: "🚽", rot: a });
+                  }
+                }
+              } else if (pattern === "wave") {
+                // Aimed fan burst — most dangerous, aimed directly at player
+                const nBullets = s.perfScale < 0.7 ? 3 : 5;
+                if (s.enemyBullets.length + nBullets <= MAX_ENEMY_BULLETS) {
+                  const baseA = Math.atan2(ny, nx);
+                  for (let i = 0; i < nBullets; i++) {
+                    const a = baseA + (i - Math.floor(nBullets / 2)) * 0.35;
+                    s.enemyBullets.push({ pos: { ...e.pos }, vel: { x: Math.cos(a) * 270, y: Math.sin(a) * 270 }, life: 3.5, dmg: e.dmg * 0.6, emoji: "💪", rot: a });
+                  }
+                }
+              } else if (pattern === "cross") {
+                // Spinning cross/star — fills space, requires active dodging
+                const nBullets = s.perfScale < 0.7 ? 4 : 8;
+                if (s.enemyBullets.length + nBullets <= MAX_ENEMY_BULLETS) {
+                  for (let i = 0; i < nBullets; i++) {
+                    const a = (i / nBullets) * Math.PI * 2 + s.time * 0.6;
+                    s.enemyBullets.push({ pos: { ...e.pos }, vel: { x: Math.cos(a) * 200, y: Math.sin(a) * 200 }, life: 3.8, dmg: e.dmg * 0.45, emoji: "🧠", rot: a });
+                  }
+                }
+              } else {
+                // spread (default) — symmetric ring
+                const nBullets = s.perfScale < 0.7 ? 4 : 6;
+                if (s.enemyBullets.length + nBullets <= MAX_ENEMY_BULLETS) {
+                  for (let i = 0; i < nBullets; i++) {
+                    const a = (i / nBullets) * Math.PI * 2 + s.time;
+                    s.enemyBullets.push({ pos: { ...e.pos }, vel: { x: Math.cos(a) * 220, y: Math.sin(a) * 220 }, life: 3.5, dmg: e.dmg * 0.5, emoji: "💀", rot: a });
+                  }
                 }
               }
             }
@@ -747,7 +901,8 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
             s.coins += Math.ceil((1 + (e.id === "ohio" ? 5 : 0) + (e.isBoss ? 50 : 0)) * comboMultiplier);
             if (e.isBoss) {
               s.bossesKilled++; setScreenShake(25); haptic([0, 40, 30, 40]);
-              s.floats.push({ pos: { x: e.pos.x, y: e.pos.y - 60 }, text: `WAVE ${s.wave} CLEARED · +${s.waveXp} XP`, life: 2.2, color: "#5feaff", size: 32 });
+              sfx.levelUp();
+              s.floats.push({ pos: { x: e.pos.x, y: e.pos.y - 60 }, text: `${e.emoji} BOSS COOKED · +${s.waveXp} XP · 💎+2`, life: 2.4, color: "#ffd35f", size: 34 });
               s.wave++;
               s.waveXp = 0;
             }
@@ -886,6 +1041,9 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
 
         // update HUD ~6 times/sec
         if (Math.floor(s.time * 6) !== Math.floor((s.time - dt) * 6)) {
+          // Musik-Intensität dynamisch: Boss > Combo > Gegnerzahl
+          music.setIntensity(Math.min(1,
+            0.32 + (s.bossActive ? 0.42 : 0) + Math.min(0.26, s.combo * 0.02) + Math.min(0.18, s.enemies.length * 0.012)));
           setHud({
             hp: Math.max(0, s.stats.hp), maxHp: s.stats.maxHp,
             level: s.level, xp: s.xp, xpNeeded: s.xpNeeded,
@@ -1106,12 +1264,12 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
           ctx.beginPath(); ctx.arc(x, y, pulse, 0, Math.PI * 2); ctx.fill();
         }
       }
-      // scattered decorative emojis tiled across the world (faded, deterministic, map-themed)
-      const TILE = 180;
+      // scattered decorative emojis — cached SPRITES (drawImage) statt fillText/font
+      // pro Zelle (Font-Reparse + Text-Rendering war ein großer Per-Frame-Kostenfaktor).
+      const TILE = s.perfScale < 0.8 ? 280 : 180; // weniger Deko-Zellen bei schwacher Performance
       const DECO = mapRef.current.deco;
       const tx0 = Math.floor(camX / TILE) * TILE;
       const ty0 = Math.floor(camY / TILE) * TILE;
-      ctx.textAlign = "center"; ctx.textBaseline = "middle";
       for (let x = tx0; x < camX + VW + TILE; x += TILE) {
         for (let y = ty0; y < camY + VH + TILE; y += TILE) {
           const h = ((x * 374761393) ^ (y * 668265263)) >>> 0;
@@ -1119,13 +1277,39 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
           const ox = ((h >>> 4) % 80) - 40;
           const oy = ((h >>> 11) % 80) - 40;
           const wob = Math.sin(s.time * 1.2 + h * 0.0001) * 4;
+          const size = 30 + ((h >>> 21) % 14);
+          const spr = getEmojiSprite(emoji, size);
+          if (!spr) continue;
           ctx.globalAlpha = 0.10 + ((h >>> 17) % 8) * 0.012;
-          ctx.font = `${28 + ((h >>> 21) % 18)}px sans-serif`;
-          ctx.fillStyle = "#fff";
-          ctx.fillText(emoji, x + ox, y + oy + wob);
+          ctx.drawImage(spr, x + ox - spr.width / 2, y + oy + wob - spr.height / 2);
         }
       }
       ctx.globalAlpha = 1;
+
+      // drifting ambient layer (embers/leaves/stardust) — cached sprites, und bei
+      // schwacher Performance komplett übersprungen (rein dekorativ).
+      const amb = mapRef.current.ambient;
+      if (amb && s.perfScale > 0.75) {
+        const A = 230;
+        const drift = ((s.time * amb.fall) % A + A) % A;
+        const ax0 = Math.floor(camX / A) * A;
+        const ay0 = Math.floor(camY / A) * A;
+        for (let x = ax0 - A; x < camX + VW + A; x += A) {
+          for (let y = ay0 - A; y < camY + VH + A; y += A) {
+            const h = ((x * 2246822519) ^ (y * 3266489917)) >>> 0;
+            const emoji = amb.emojis[h % amb.emojis.length];
+            const oy = (h >>> 11) % A;
+            const py = y + ((oy + drift) % A);
+            const sway = Math.sin(s.time * 0.8 + h * 0.0004) * amb.sway;
+            const tw = amb.twinkle ? 0.55 + 0.45 * Math.sin(s.time * 3 + h * 0.01) : 1;
+            const spr = getEmojiSprite(emoji, amb.size + ((h >>> 23) % 6));
+            if (!spr) continue;
+            ctx.globalAlpha = amb.alpha * (0.6 + ((h >>> 19) % 5) * 0.1) * tw;
+            ctx.drawImage(spr, x + ((h >>> 3) % A) + sway - spr.width / 2, py - spr.height / 2);
+          }
+        }
+        ctx.globalAlpha = 1;
+      }
 
       // big landmark props (houses / trees / planets) — populate the world. Drawn
       // here so entities/orbs render on top, giving a sense of depth.
@@ -1172,6 +1356,11 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
       // enemies — beefy glow + outlined emoji for visibility
       for (const e of s.enemies) {
         if (e.pos.x < viewL - e.size * 2 || e.pos.x > viewR + e.size * 2 || e.pos.y < viewT - e.size * 2 || e.pos.y > viewB + e.size * 2) continue;
+        // ground shadow → hebt Gegner vom Hintergrund ab (bei schwacher Perf aus)
+        if (s.perfScale > 0.7) {
+          ctx.fillStyle = "rgba(0,0,0,0.33)";
+          ctx.beginPath(); ctx.ellipse(e.pos.x, e.pos.y + e.size * 0.7, e.size * 0.6, e.size * 0.22, 0, 0, Math.PI * 2); ctx.fill();
+        }
         const glow = getGlowSprite(e.color, e.size * 1.45);
         if (glow) ctx.drawImage(glow, e.pos.x - glow.width / 2, e.pos.y - glow.height / 2);
         ctx.strokeStyle = e.color; ctx.lineWidth = 7;
@@ -1235,13 +1424,13 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
       for (const b of s.bullets) {
         if (b.pos.x < viewL - 60 || b.pos.x > viewR + 60 || b.pos.y < viewT - 60 || b.pos.y > viewB + 60) continue;
-        // trail
+        // neon trail (ohne shadowBlur → günstig; Glow kommt vom kräftigen Kern)
+        ctx.fillStyle = b.color;
         for (let i = 0; i < b.trail.length; i++) {
           const t = b.trail[i];
           const a = (i + 1) / b.trail.length;
-          ctx.fillStyle = b.color;
-          ctx.globalAlpha = a * 0.5;
-          ctx.beginPath(); ctx.arc(t.x, t.y, 3 + a * 4, 0, Math.PI * 2); ctx.fill();
+          ctx.globalAlpha = a * 0.6;
+          ctx.beginPath(); ctx.arc(t.x, t.y, 2 + a * (b.crit ? 6 : 4), 0, Math.PI * 2); ctx.fill();
         }
         ctx.globalAlpha = 1;
         // spinning emoji (cached glow sprite)
@@ -1256,30 +1445,72 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
       }
       ctx.shadowBlur = 0;
 
-      // player — bright halo ring + glowing emoji so you can always find yourself
+      // player — shadow + halo ring + glowing emoji, dressed in socket-mounted gear
       {
         const px = s.player.pos.x, py = s.player.pos.y;
-        const pulse = 1 + Math.sin(s.time * 6) * 0.15;
-        const ringR = 38 * pulse;
-        const ringGrad = ctx.createRadialGradient(px, py, 6, px, py, ringR);
-        ringGrad.addColorStop(0, "rgba(95,234,255,0.55)");
-        ringGrad.addColorStop(0.6, "rgba(255,95,160,0.35)");
+        const CHAR = 72; // ~+30% größer als zuvor (56)
+
+        // ground shadow (Charakter steht im Raum, schwebt nicht)
+        ctx.save();
+        ctx.fillStyle = "rgba(0,0,0,0.4)";
+        ctx.beginPath(); ctx.ellipse(px, py + CHAR * 0.46, CHAR * 0.42, CHAR * 0.15, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+
+        const pulse = 1 + Math.sin(s.time * 6) * 0.12;
+        const ringR = 46 * pulse;
+        const ringGrad = ctx.createRadialGradient(px, py, 8, px, py, ringR);
+        ringGrad.addColorStop(0, "rgba(95,234,255,0.5)");
+        ringGrad.addColorStop(0.6, "rgba(255,95,160,0.3)");
         ringGrad.addColorStop(1, "rgba(0,0,0,0)");
         ctx.fillStyle = ringGrad;
         ctx.beginPath(); ctx.arc(px, py, ringR, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = "rgba(0,0,0,0.82)";
-        ctx.beginPath(); ctx.arc(px, py, 34, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(px, py, 42, 0, Math.PI * 2); ctx.fill();
         ctx.strokeStyle = "rgba(255,255,255,1)"; ctx.lineWidth = 4;
-        ctx.beginPath(); ctx.arc(px, py, 34, 0, Math.PI * 2); ctx.stroke();
-        ctx.save();
-        ctx.shadowBlur = 32; ctx.shadowColor = "#5feaff";
-        ctx.font = "56px sans-serif";
-        ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        ctx.fillStyle = "#fff";
-        ctx.lineWidth = 8; ctx.strokeStyle = "rgba(0,0,0,0.96)";
-        ctx.strokeText(skinRef.current, px, py);
-        ctx.fillText(skinRef.current, px, py);
-        ctx.restore();
+        ctx.beginPath(); ctx.arc(px, py, 42, 0, Math.PI * 2); ctx.stroke();
+
+        // emoji glyph at a body socket (dx,dy) with optional rotation/mirroring
+        const weapon = gearRef.current.weapon;
+        const a = s.aimAngle, cosA = Math.cos(a), sinA = Math.sin(a);
+        const aimingLeft = Math.abs(a) > Math.PI / 2;
+
+        // ── Body/Head mesh (Skin) — gecachtes Sprite (drawImage) statt Live-Text ──
+        const skinSpr = getEmojiSprite(skinRef.current, CHAR, "#5feaff");
+        if (skinSpr) ctx.drawImage(skinSpr, px - skinSpr.width / 2, py - skinSpr.height / 2);
+
+        // ── Waffe in der Hand, zielt mit Rückstoß (gecachtes Sprite) ──
+        if (weapon) {
+          const handDist = 28 - s.recoil * 9;
+          const hx = px + cosA * handDist, hy = py + sinA * handDist + 8;
+          const wspr = getEmojiSprite(weapon, 44);
+          if (wspr) {
+            ctx.save();
+            ctx.translate(hx, hy);
+            ctx.rotate(a);
+            if (aimingLeft) ctx.scale(1, -1); // Waffe bleibt aufrecht beim Zielen nach links
+            ctx.drawImage(wspr, 8 - wspr.width / 2, -wspr.height / 2);
+            ctx.restore();
+          }
+
+          // Mündungsfeuer am Lauf (nur kurz beim Schuss aktiv)
+          if (s.muzzleFlash > 0) {
+            const MUZZLE = 50;
+            const fx = px + cosA * MUZZLE, fy = py + sinA * MUZZLE;
+            const fa = s.muzzleFlash / 0.07;
+            ctx.save();
+            ctx.globalAlpha = fa;
+            ctx.fillStyle = "#fff7cc";
+            ctx.beginPath(); ctx.arc(fx, fy, 5 + fa * 8, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = "#ffd35f"; ctx.lineWidth = 3;
+            for (let k = 0; k < 4; k++) {
+              const ang = a + k * Math.PI / 2;
+              ctx.beginPath(); ctx.moveTo(fx, fy);
+              ctx.lineTo(fx + Math.cos(ang) * (9 + fa * 10), fy + Math.sin(ang) * (9 + fa * 10));
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+        }
       }
       ctx.shadowBlur = 0;
 
@@ -1422,8 +1653,8 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
       />
       <canvas
         ref={minimapRef} width={96} height={120}
-        className="absolute top-2 right-2 z-20 rounded-md border-2 border-[var(--neon-pink)] shadow-[0_0_10px_var(--neon-pink)] pointer-events-none"
-        style={{ width: 84, height: 104 }}
+        className="absolute top-2 right-2 z-20 rounded-md border-2 border-[var(--neon-pink)]/80 shadow-[0_0_8px_var(--neon-pink)] pointer-events-none opacity-90"
+        style={{ width: 58, height: 72 }}
       />
 
       {/* Top HUD */}
@@ -1504,11 +1735,11 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
 
       {/* Kill combo replaces the old chat and rewards aggressive play */}
       {hud.combo > 1 && (
-        <div className="absolute left-1/2 -translate-x-1/2 top-[136px] z-20 pointer-events-none animate-pop text-center">
+        <div className="absolute left-1/2 -translate-x-1/2 top-[38%] z-20 pointer-events-none animate-pop text-center">
           <div className="px-4 py-1 rounded-full bg-black/45 border-2 border-[var(--neon-yellow)] shadow-[0_0_18px_var(--neon-yellow)]">
             <div className="text-xl font-black leading-none animate-rainbow-text">🔥 {hud.combo}x COMBO</div>
             <div className="text-[9px] font-black text-[var(--neon-yellow)] mt-1">
-              {hud.combo >= 30 ? "3x COINS" : hud.combo >= 15 ? "2x COINS" : hud.combo >= 5 ? "1.5x COINS" : "KEEP COOKING"}
+              {hud.combo >= 30 ? "3x COINS" : hud.combo >= 15 ? "2x COINS" : hud.combo >= 5 ? "1.5x COINS" : t("game.comboKeep")}
             </div>
             <div className="h-1 mt-1 rounded-full bg-white/20 overflow-hidden">
               <div className="h-full bg-[var(--neon-yellow)] transition-all" style={{ width: `${Math.min(100, hud.comboTime * 25)}%` }} />
@@ -1558,8 +1789,8 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
           <div className="w-full max-w-md flex flex-col gap-3 animate-pop">
             <div className="text-center">
-              <div className="text-3xl font-black animate-rainbow-text">LEVEL UP!! 🎉</div>
-              <div className="text-sm text-white/70">pick your cursed upgrade</div>
+              <div className="text-3xl font-black animate-rainbow-text">{t("game.levelUp")}</div>
+              <div className="text-sm text-white/70">{t("game.pickUpgrade")}</div>
             </div>
             {levelUpChoices.map((u, i) => (
               <button
@@ -1575,11 +1806,15 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
                 <div className="text-4xl">{u.emoji}</div>
                 <div className="flex-1">
                   <div className="font-black text-white text-lg" style={{ textShadow: `0 0 8px ${RARITY_COLOR[u.rarity]}` }}>{u.name}</div>
-                  <div className="text-xs text-white/80">{u.desc}</div>
+                  <div className="text-xs text-white/80">{upgradeDesc(u)}</div>
                   <div className="text-[10px] uppercase font-black" style={{ color: RARITY_COLOR[u.rarity] }}>{u.rarity}</div>
                 </div>
               </button>
             ))}
+            <button onClick={rerollUpgrades} disabled={gems < rerollCost}
+              className="mt-1 w-full py-3 rounded-xl border-2 border-[var(--neon-cyan)] bg-[var(--neon-cyan)]/10 neon-text-cyan font-black text-sm active:scale-95 transition-transform disabled:opacity-35">
+              {t("game.reroll", { n: rerollCost })}
+            </button>
           </div>
         </div>
       )}
@@ -1587,33 +1822,33 @@ export function Game({ save, onEnd, onClip, skin, gems, onSpendGems, map, mode }
       {reviveOpen && (
         <div className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-black/88 backdrop-blur-sm p-4 animate-pop">
           <div className="text-6xl animate-wiggle">💀</div>
-          <div className="text-3xl font-black animate-rainbow-text">ONE MORE?</div>
-          <div className="text-sm text-white/70 text-center max-w-xs">Revive right here with full HP and keep your score, coins & upgrades.</div>
+          <div className="text-3xl font-black animate-rainbow-text">{t("game.oneMore")}</div>
+          <div className="text-sm text-white/70 text-center max-w-xs">{t("game.reviveDesc")}</div>
           <button onClick={doRevive} className="chaos-btn px-8 py-4 text-xl active:[&]:chaos-btn-active">
-            CONTINUE · 💎 {REVIVE_COST}
+            {t("game.continue", { n: REVIVE_COST })}
           </button>
           <button onClick={declineRevive} className="text-white/60 underline text-sm font-black">
-            no thanks ({reviveCountdown})
+            {t("game.noThanks", { n: reviveCountdown })}
           </button>
         </div>
       )}
 
       {paused && !levelUpChoices && !reviveOpen && (
         <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-5 bg-black/80" onClick={() => setPaused(false)}>
-          <div className="text-5xl font-black animate-rainbow-text">PAUSED</div>
+          <div className="text-5xl font-black animate-rainbow-text">{t("game.paused")}</div>
           <button
             onClick={(e) => { e.stopPropagation(); setMuted(audioState.toggle()); }}
             className="px-4 py-2 rounded-full bg-black/70 border-2 border-[var(--neon-cyan)] neon-text-cyan font-black text-sm active:scale-95 transition-transform"
           >
-            {muted ? "🔇 SOUND OFF" : "🔊 SOUND ON"}
+            {muted ? t("game.soundOff") : t("game.soundOn")}
           </button>
           <button
             onClick={(e) => { e.stopPropagation(); finishRun(); }}
             className="px-4 py-2 rounded-full bg-black/70 border-2 border-[var(--neon-pink)] neon-text-pink font-black text-sm active:scale-95 transition-transform"
           >
-            🏳️ QUIT RUN
+            {t("game.quit")}
           </button>
-          <div className="text-xs text-white/60">tap anywhere to resume</div>
+          <div className="text-xs text-white/60">{t("game.tapResume")}</div>
         </div>
       )}
     </div>
